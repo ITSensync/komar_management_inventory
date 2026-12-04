@@ -17,7 +17,7 @@ type FeedbackKind = "success" | "error";
 type ScanFeedback = { kind: FeedbackKind; label: string; uid: string; message: string };
 type ConnectionErrorKind = "connection" | "session" | "validation";
 
-const input = "mt-1.5 w-full rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 outline-none focus:border-teal-300 disabled:cursor-not-allowed disabled:opacity-50";
+const input = "ui-input disabled:cursor-not-allowed disabled:opacity-50";
 
 function websocketUrl() {
   if (process.env.NEXT_PUBLIC_RFID_WS_URL) return process.env.NEXT_PUBLIC_RFID_WS_URL;

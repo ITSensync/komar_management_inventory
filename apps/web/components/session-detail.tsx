@@ -9,8 +9,8 @@ import { api, type ApiEnvelope, type LabelPrintJob, type PackPlan, type PoSessio
 import { ConfirmDialog, ErrorList, Field, PageState, StatusBadge } from "@/components/ui";
 import { RealtimeRfidScanner } from "@/components/rfid-realtime-scanner";
 
-const card = "rounded-xl border border-slate-700 bg-slate-900/70 p-5 shadow-xl shadow-slate-950/10";
-const input = "mt-1.5 w-full rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 outline-none focus:border-teal-300 disabled:cursor-not-allowed disabled:opacity-50";
+const card = "ui-card";
+const input = "ui-input";
 const Scanner = RealtimeRfidScanner;
 type ItemForm = { product_id: string; ordered_supplier_pack_quantity: string; expires_on: string; notes: string };
 const emptyItem = (): ItemForm => ({ product_id: "", ordered_supplier_pack_quantity: "", expires_on: "", notes: "" });

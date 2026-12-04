@@ -6,8 +6,8 @@ import { Pencil, RefreshCcw, Warehouse } from "lucide-react";
 import { api, type ApiEnvelope, type Rack, messageFromError } from "@/lib/api";
 import { ErrorList, Field, PageState, StatusBadge } from "@/components/ui";
 
-const card = "rounded-xl border border-slate-700 bg-slate-900/70 p-5 shadow-xl shadow-slate-950/10";
-const input = "mt-1.5 w-full rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 outline-none focus:border-teal-300";
+const card = "ui-card";
+const input = "ui-input";
 
 type RackForm = { code: string; name: string; description: string };
 const emptyForm = (): RackForm => ({ code: "", name: "", description: "" });

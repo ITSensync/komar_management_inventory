@@ -60,3 +60,6 @@ Health check API tersedia pada `GET /health`.
 
 Panduan detail khusus implementasi hardware outbound/trash tersedia pada
 `docs/hardware/outbound-trash-hardware-integration.md`.
+
+Panduan membaca log koneksi dan troubleshooting tersedia pada
+`docs/hardware/rfid-connection-troubleshooting.md`.
