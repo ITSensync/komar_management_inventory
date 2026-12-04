@@ -154,6 +154,7 @@ POST   /api/po-sessions/:id/cancel
 POST   /api/po-sessions/:id/complete
 
 POST   /api/po-sessions/:id/items
+POST   /api/po-sessions/:id/print-jobs
 PATCH  /api/po-session-items/:id
 DELETE /api/po-session-items/:id
 POST   /api/po-session-items/:id/rfid-scans
@@ -197,6 +198,11 @@ PO Session tidak lagi menerima `min_outbound_units`; nilai tersebut tetap
 disimpan sebagai snapshot pada item PO untuk menjaga histori dan menghitung
 jumlah pack/RFID secara konsisten.
 
+Alur utama sekarang **label-first**: tambah semua item, cetak semua label dalam
+satu batch lewat `POST /api/po-sessions/:id/print-jobs`, tempel label ke RFID,
+lalu scan per item. Scan pertama ditolak `LABELS_NOT_PRINTED` bila label item
+belum dicetak, kecuali item lama sudah memiliki minimal satu RFID terpasang.
+
 Scan UID untuk satu item menggunakan `rfid_tags`. Pada alur Admin realtime PO,
 UID baru yang belum ada di master akan didaftarkan dan langsung dipasangkan
 secara atomik. UID yang masih dipakai, sudah placed, atau duplikat akan ditolak.
@@ -216,7 +222,7 @@ tanpa alert frontend dan tidak membuat assignment kedua.
 }
 ```
 
-Setelah semua UID yang dibutuhkan terpasang, buat job label dengan `{ "format": "pdf" }` atau `{ "format": "zpl" }`. Respons job berisi snapshot label (SKU, produk, expiry, jumlah per paket, nomor paket, UID RFID, dan `label_code`) yang dapat dirender/dikirim oleh frontend atau print bridge. Endpoint `mark-printed` hanya dipanggil setelah printer menyelesaikan cetak.
+Buat job label batch dengan `{ "format": "pdf" }` atau `{ "format": "zpl" }`. Respons job berisi snapshot label generik: nama produk, nomor session, isi repack, dan expiry. Label fisik **tidak** mencetak UID RFID, nomor paket, atau `label_code`; field tersebut tetap ada di JSON untuk audit internal dan `rfid_uid` bernilai `null` bila label dicetak sebelum scan. Endpoint `mark-printed` mengisi `label_printed_at` pada setiap pack plan dan hanya dipanggil setelah printer menyelesaikan cetak.
 
 ### 8. Site employee placement
 
@@ -250,7 +256,7 @@ Contoh final placement:
 
 Backend hanya menerima RFID yang sudah terdaftar dan pack plan yang masih `unplaced`. Proses final bersifat atomik: setiap pack plan berubah menjadi `placed`, `current_rack_id` diisi, dan satu histori `inventory_movement` dibuat per RFID. `client_request_id` harus dipakai ulang ketika mobile melakukan retry setelah timeout.
 
-Status session PO adalah `active`, `completed`, atau `cancelled`. Label yang tercetak hanya menyelesaikan item terkait; session tetap `active` dan admin masih dapat menambahkan item baru. Admin memakai `POST /api/po-sessions/:id/complete` untuk menutup session secara manual setelah seluruh item memiliki label tercetak.
+Status session PO adalah `active`, `completed`, atau `cancelled`. Status item mengikuti `pending_tags → labels_printed → printed`; `printed` berarti semua label tercetak **dan** semua RFID terpasang. Session tetap `active` selama admin masih menambah item. Admin memakai `POST /api/po-sessions/:id/complete` untuk menutup session secara manual setelah seluruh item `printed`. Placement, relocation, opname, outbound, dan trash menolak RFID sampai session `completed`.
 
 ## Project Structure
 ```

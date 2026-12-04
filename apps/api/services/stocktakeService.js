@@ -165,6 +165,28 @@ async function createSession(input = {}) {
   const now = new Date();
   const number = data.session_number || sessionNumber();
   return sequelize.transaction(async (transaction) => {
+    // Opname is a downstream step: do not create an empty snapshot when the
+    // Admin flow (labels + RFID + completed PO session) is not ready yet.
+    const plans = await PoPackPlan.findAll({
+      where: {
+        placement_status: 'placed',
+        current_rack_id: { [Op.not]: null },
+        rfid_tag_id: { [Op.not]: null },
+      },
+      include: planInclude(),
+      order: [['id', 'ASC']],
+      transaction,
+      lock: transaction.LOCK.SHARE,
+    });
+    const eligiblePlans = plans.filter((plan) => adminReadiness(plan, plan.rfidTag).eligible && plan.currentRack);
+    if (!eligiblePlans.length) {
+      return failure(409, 'No RFID inventory is ready for stocktake. Complete labels, RFID assignment, and the PO session first.', [{
+        code: 'RFID_ADMIN_NOT_READY',
+        error_code: 'RFID_ADMIN_NOT_READY',
+        message: 'No placed RFID has completed the Admin label, RFID, and PO session steps.',
+      }]);
+    }
+
     let session;
     try {
       session = await StocktakeSession.create({
@@ -179,24 +201,10 @@ async function createSession(input = {}) {
       throw error;
     }
 
-    const plans = await PoPackPlan.findAll({
-      where: {
-        placement_status: 'placed',
-        current_rack_id: { [Op.not]: null },
-        rfid_tag_id: { [Op.not]: null },
-      },
-      include: planInclude(),
-      order: [['id', 'ASC']],
-      transaction,
-      lock: transaction.LOCK.SHARE,
-    });
-    const eligiblePlans = plans.filter((plan) => adminReadiness(plan, plan.rfidTag).eligible && plan.currentRack);
-    if (eligiblePlans.length) {
-      await StocktakeSessionItem.bulkCreate(eligiblePlans.map((plan) => ({
-        ...snapshotFromPlan(plan),
-        stocktake_session_id: session.id,
-      })), { transaction });
-    }
+    await StocktakeSessionItem.bulkCreate(eligiblePlans.map((plan) => ({
+      ...snapshotFromPlan(plan),
+      stocktake_session_id: session.id,
+    })), { transaction });
     return { status: 201, body: { success: true, data: await getSessionReportInTransaction(session.id, transaction) } };
   });
 }

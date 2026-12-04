@@ -115,6 +115,13 @@ async function createPrintJob(req, res, next) {
   } catch (error) { next(error); }
 }
 
+async function createSessionPrintJob(req, res, next) {
+  try {
+    const result = await poSessionService.createSessionPrintJob(req.params.id, req.body);
+    res.status(result.status).json(result.body);
+  } catch (error) { next(error); }
+}
+
 async function reprintLabel(req, res, next) {
   try {
     const result = await poSessionService.reprintLabel(req.params.id, req.body);
@@ -143,6 +150,7 @@ module.exports = {
   completeSession,
   createPrintJob,
   createSession,
+  createSessionPrintJob,
   deleteItem,
   getPrintJob,
   getRfidProgress,

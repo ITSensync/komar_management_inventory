@@ -6,7 +6,7 @@ import { cloneElement, useId, useState, type ReactElement, type ReactNode } from
 export function StatusBadge({ value }: { value: string }) {
   const tone = value === "active" || value === "printed" || value === "completed" || value === "label_printed" || value === "eligible" || value === "placed" || value === "stored" || value === "available" || value === "assigned"
     ? "border-teal-300/30 bg-teal-300/10 text-teal-100"
-    : value === "pending_tags" || value === "ready_to_print" || value === "generated"
+    : value === "pending_tags" || value === "labels_printed" || value === "ready_to_print" || value === "generated"
       ? "border-amber-300/30 bg-amber-300/10 text-amber-100"
       : value === "cancelled" || value === "failed" || value === "rejected" || value === "error"
         ? "border-red-300/30 bg-red-300/10 text-red-100"
@@ -14,7 +14,8 @@ export function StatusBadge({ value }: { value: string }) {
   const labels: Record<string, string> = {
     active: "Aktif", printed: "Sudah dicetak", completed: "Selesai", label_printed: "Label tercetak",
     eligible: "Siap diproses", placed: "Sudah ditempatkan", stored: "Tersimpan", pending_tags: "Menunggu RFID",
-    ready_to_print: "Siap dicetak", generated: "Label dibuat", cancelled: "Dibatalkan", failed: "Gagal",
+    labels_printed: "Label siap · menunggu RFID", pending_tag: "Menunggu RFID", tag_assigned: "RFID terpasang",
+    ready_to_print: "RFID lengkap · siap dicetak", generated: "Label dibuat", cancelled: "Dibatalkan", failed: "Gagal",
     rejected: "Ditolak", error: "Error", available: "Tersedia", assigned: "Terpasang", inactive: "Nonaktif",
   };
   return <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-bold ${tone}`}>{labels[value] ?? value.replaceAll("_", " ")}</span>;
@@ -34,7 +35,7 @@ export function PageState({ children }: { children: ReactNode }) {
 }
 
 export function WorkflowSteps({ current = 1 }: { current?: number }) {
-  const steps = ["Katalog", "Session PO", "RFID", "Label", "Selesai"];
+  const steps = ["Katalog", "Session PO", "Label", "RFID", "Selesai"];
   return (
     <ol aria-label="Alur kerja inventaris" className="grid gap-2 sm:grid-cols-5">
       {steps.map((step, index) => {

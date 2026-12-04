@@ -34,7 +34,7 @@ test('normalizes a relocation preview with a destination rack and no submission 
   });
 });
 
-test('requires RFID assignment, printed label, and completed PO session before placement', () => {
+test('requires RFID assignment, printed label, completed item, and completed PO session before placement', () => {
   const tag = { id: 7 };
   const basePlan = {
     rfid_tag_id: 7,
@@ -45,22 +45,43 @@ test('requires RFID assignment, printed label, and completed PO session before p
   assert.deepEqual(adminReadiness(basePlan, tag), {
     eligible: false,
     assigned: true,
-    label_printed: false,
+    labels_printed: false,
+    item_printed: true,
     session_completed: true,
+    missing_steps: ['labels_not_printed'],
   });
 
   const readyPlan = {
     ...basePlan,
     status: 'label_printed',
+    label_printed_at: new Date('2026-01-01T00:00:00Z'),
   };
   assert.deepEqual(adminReadiness(readyPlan, tag), {
     eligible: true,
     assigned: true,
-    label_printed: true,
+    labels_printed: true,
+    item_printed: true,
     session_completed: true,
+    missing_steps: [],
   });
 
-  assert.equal(adminNotReadyError('E280ABC', adminReadiness(basePlan, tag)).message, ADMIN_NOT_READY_MESSAGE);
+  const notReadyError = adminNotReadyError('E280ABC', adminReadiness(basePlan, tag));
+  assert.equal(notReadyError.error_code, 'RFID_ADMIN_NOT_READY');
+  assert.deepEqual(notReadyError.missing_steps, ['labels_not_printed']);
+  assert.match(notReadyError.message, /label item belum dicetak/);
+  assert.equal(ADMIN_NOT_READY_MESSAGE.startsWith('RFID belum'), true);
+});
+
+test('reports every missing Admin step for an unready RFID', () => {
+  const readiness = adminReadiness({ rfid_tag_id: null, status: 'pending_tag' }, { id: 7 });
+
+  assert.deepEqual(readiness.missing_steps, [
+    'rfid_not_assigned',
+    'labels_not_printed',
+    'item_not_printed',
+    'session_not_completed',
+  ]);
+  assert.equal(readiness.eligible, false);
 });
 
 test('rejects duplicate RFID numbers before a placement transaction', () => {

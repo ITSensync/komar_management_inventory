@@ -8,6 +8,7 @@ async function syncDatabase() {
     await sequelize.authenticate();
     if (alter) await migratePoSessionStatuses();
     await sequelize.sync({ alter });
+    await migratePoLabelFlowSchema();
     await migrateRfidScanSessionSchema();
     await migratePlacementSchema();
     await migrateRfidLifecycleHistory();
@@ -74,6 +75,77 @@ async function migrateRfidLifecycleHistory() {
       }
     }
   }
+}
+
+async function migratePoLabelFlowSchema() {
+  // Labels are now printed before RFID scanning, so the pack plan needs its own
+  // label timestamp and the item needs an intermediate `labels_printed` status.
+  // Keep this idempotent because `npm run db:sync` runs on every deployment and
+  // `sequelize.sync({ alter: false })` does not add columns or enum values.
+  const queryInterface = sequelize.getQueryInterface();
+  let columns;
+  try {
+    columns = await queryInterface.describeTable('po_pack_plans');
+  } catch (error) {
+    if (error.original && error.original.code === 'ER_NO_SUCH_TABLE') return;
+    throw error;
+  }
+
+  if (!columns.label_printed_at) {
+    await queryInterface.addColumn('po_pack_plans', 'label_printed_at', {
+      type: DataTypes.DATE,
+      allowNull: true,
+    });
+  }
+
+  const indexes = await queryInterface.showIndex('po_pack_plans');
+  if (!indexes.some((index) => index.name === 'po_pack_plans_label_printed_at_idx')) {
+    await queryInterface.addIndex('po_pack_plans', ['label_printed_at'], { name: 'po_pack_plans_label_printed_at_idx' });
+  }
+
+  try {
+    await sequelize.query(`
+      ALTER TABLE po_session_items
+      MODIFY COLUMN status ENUM('pending_tags', 'labels_printed', 'ready_to_print', 'printed', 'cancelled')
+      NOT NULL DEFAULT 'pending_tags'
+    `);
+  } catch (error) {
+    if (error.original && error.original.code === 'ER_NO_SUCH_TABLE') return;
+    throw error;
+  }
+
+  // Backfill the new timestamp from the legacy pack status. The extra fallbacks
+  // make this safe for rows whose timestamps were normalized by old migrations.
+  await sequelize.query(`
+    UPDATE po_pack_plans
+    SET label_printed_at = COALESCE(assigned_at, updated_at, created_at)
+    WHERE status = 'label_printed' AND label_printed_at IS NULL
+  `);
+
+  // Re-derive only items that already have at least one printed label. Items
+  // from the old scan-first flow remain `ready_to_print` until their labels are
+  // actually printed; completed/cancelled rows are deliberately untouched.
+  await sequelize.query(`
+    UPDATE po_session_items i
+    SET status = CASE
+      WHEN NOT EXISTS (
+        SELECT 1 FROM po_pack_plans p
+        WHERE p.po_session_item_id = i.id AND p.status <> 'cancelled' AND p.label_printed_at IS NULL
+      ) THEN CASE
+        WHEN NOT EXISTS (
+          SELECT 1 FROM po_pack_plans p
+          WHERE p.po_session_item_id = i.id AND p.status <> 'cancelled' AND p.rfid_tag_id IS NULL
+        ) THEN 'printed'
+        ELSE 'labels_printed'
+      END
+      ELSE i.status
+    END
+    WHERE i.status IN ('pending_tags', 'labels_printed', 'ready_to_print')
+      AND EXISTS (
+        SELECT 1 FROM po_pack_plans p
+        WHERE p.po_session_item_id = i.id AND p.status <> 'cancelled' AND p.label_printed_at IS NOT NULL
+      )
+  `);
 }
 
 async function migrateRfidScanSessionSchema() {

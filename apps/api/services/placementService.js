@@ -100,6 +100,14 @@ async function inspectTerminalMovement(rfidNumbers, movementType, options = {}) 
       return terminalMovementError(rfidNumber, 'RFID_LOCATION_NOT_FOUND', 'The placed RFID has no current rack.', plan, tag);
     }
 
+    // Outbound/trash previously only checked `placed`. Reuse the same Admin
+    // readiness gate as placement/relocation/opname so an RFID cannot reach a
+    // terminal action before labels, item completion, and session completion.
+    const readiness = adminReadiness(plan, tag);
+    if (!readiness.eligible) {
+      return { ...itemSummary(plan, tag, plan.currentRack), eligible: false, ...adminNotReadyError(rfidNumber, readiness) };
+    }
+
     const item = { ...itemSummary(plan, tag, plan.currentRack), eligible: true };
     records.push({ tag, plan, fromRackId: plan.current_rack_id, item });
     return item;

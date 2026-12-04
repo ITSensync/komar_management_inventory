@@ -5,6 +5,7 @@ const {
   RfidScanSession,
   PoSessionItem,
   PoSession,
+  PoPackPlan,
 } = require('../models');
 const { normalizeRfidTags } = require('../utils/rfidTags');
 const logger = require('../utils/logger');
@@ -111,9 +112,27 @@ async function createScanSession(itemId, input = {}) {
 
   const item = await PoSessionItem.findByPk(itemId, { include: [{ model: PoSession, as: 'session' }] });
   if (!item || !item.session) return failure(404, 'PO session item not found.');
-  if (item.session.status !== 'active' || item.status !== 'pending_tags') {
+  if (item.session.status !== 'active' || !['pending_tags', 'labels_printed'].includes(item.status)) {
     logger.warn('scan.start_rejected', { item_id: itemId, reader_code: readerCode, reason: 'item_not_ready', item_status: item.status });
-    return failure(409, 'RFID scanning is only available for an active item with pending tags.');
+    return failure(409, 'RFID scanning is only available for an active item that still needs RFID tags.');
+  }
+
+  const plans = await PoPackPlan.findAll({
+    where: { po_session_item_id: item.id, status: { [Op.ne]: 'cancelled' } },
+    attributes: ['id', 'rfid_tag_id', 'label_printed_at', 'status'],
+  });
+  const assignedCount = plans.filter((plan) => Boolean(plan.rfid_tag_id)).length;
+  const allLabelsPrinted = plans.length > 0 && plans.every((plan) => plan.label_printed_at || plan.status === 'label_printed');
+  // Labels-first flow: a brand-new item must have its labels printed before
+  // the first RFID scan. Legacy items that already contain some assigned tags
+  // may continue scanning even if their labels were printed later.
+  if (assignedCount === 0 && !allLabelsPrinted) {
+    logger.warn('scan.start_rejected', { item_id: itemId, reader_code: readerCode, reason: 'labels_not_printed' });
+    return failure(409, "Print this item's labels before starting an RFID scan.", [{
+      code: 'LABELS_NOT_PRINTED',
+      field: 'reader_code',
+      message: 'Print the labels for this PO item before scanning the RFID tags.',
+    }]);
   }
 
   const existing = await RfidScanSession.findOne({
