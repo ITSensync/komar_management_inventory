@@ -49,10 +49,11 @@ Hasil:
 5. Expiry memakai tanggal saja: `YYYY-MM-DD`, tanpa jam.
 6. Urutan wajib: **tambah semua item → cetak semua label (satu batch) → tempel label ke RFID → scan RFID per item → selesaikan session**.
 7. Label bersifat generik: berisi nama produk, nomor session, isi repack, dan expiry. Label **tidak** berisi UID RFID, nomor paket, atau kode label. Karena itu label boleh dicetak sebelum RFID discan.
-8. `po_pack_plans.label_printed_at` adalah sumber kebenaran label tercetak.
-9. Scan RFID tetap boleh dilakukan setelah semua label item tercetak. Item baru boleh ditambahkan kapan pun selama session `active`; cetak labelnya sebelum scan.
-10. Session hanya dapat `completed` jika semua label tercetak **dan** semua RFID terpasang **dan** semua item berstatus `printed`.
-11. Placement, relocation, opname, outbound, dan trash menolak RFID sampai item `printed` dan session `completed`.
+8. Label dari "Cetak semua label" diurutkan dan dikelompokkan per produk/SKU, lalu nomor paket, memakai urutan yang tersimpan di `label_print_items.sort_order`. Urutan ini stabil saat halaman cetak dimuat ulang.
+9. `po_pack_plans.label_printed_at` adalah sumber kebenaran label tercetak.
+10. Scan RFID tetap boleh dilakukan setelah semua label item tercetak. Item baru boleh ditambahkan kapan pun selama session `active`; cetak labelnya sebelum scan.
+11. Session hanya dapat `completed` jika semua label tercetak **dan** semua RFID terpasang **dan** semua item berstatus `printed`.
+12. Placement, relocation, opname, outbound, dan trash menolak RFID sampai item `printed` dan session `completed`.
 
 ### 1.4 Kapan UID RFID boleh digunakan kembali
 

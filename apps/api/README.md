@@ -222,7 +222,7 @@ tanpa alert frontend dan tidak membuat assignment kedua.
 }
 ```
 
-Buat job label batch dengan `{ "format": "pdf" }` atau `{ "format": "zpl" }`. Respons job berisi snapshot label generik: nama produk, nomor session, isi repack, dan expiry. Label fisik **tidak** mencetak UID RFID, nomor paket, atau `label_code`; field tersebut tetap ada di JSON untuk audit internal dan `rfid_uid` bernilai `null` bila label dicetak sebelum scan. Endpoint `mark-printed` mengisi `label_printed_at` pada setiap pack plan dan hanya dipanggil setelah printer menyelesaikan cetak.
+Buat job label batch dengan `{ "format": "pdf" }` atau `{ "format": "zpl" }`. Respons job berisi snapshot label generik: nama produk, nomor session, isi repack, dan expiry. Label fisik **tidak** mencetak UID RFID, nomor paket, atau `label_code`; field tersebut tetap ada di JSON untuk audit internal dan `rfid_uid` bernilai `null` bila label dicetak sebelum scan. Label batch diurutkan per produk/SKU lalu nomor paket dan posisinya disimpan di `label_print_items.sort_order`, sehingga urutan cetak tetap sama saat halaman dimuat ulang. Endpoint `mark-printed` mengisi `label_printed_at` pada setiap pack plan dan hanya dipanggil setelah printer menyelesaikan cetak.
 
 ### 8. Site employee placement
 

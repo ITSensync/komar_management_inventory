@@ -1,4 +1,4 @@
-const { sequelize, RfidTag, InventoryMovement, RfidLifecycleEvent } = require('../models');
+const { sequelize, RfidTag, InventoryMovement, RfidLifecycleEvent, LabelPrintItem } = require('../models');
 const { DataTypes } = require('sequelize');
 
 const alter = process.argv.includes('--alter');
@@ -7,6 +7,9 @@ async function syncDatabase() {
   try {
     await sequelize.authenticate();
     if (alter) await migratePoSessionStatuses();
+    // Add `label_print_items.sort_order` before sync/index creation so an
+    // existing installation can create the new model index safely.
+    await migrateLabelPrintItemOrderSchema();
     await sequelize.sync({ alter });
     await migratePoLabelFlowSchema();
     await migrateRfidScanSessionSchema();
@@ -146,6 +149,63 @@ async function migratePoLabelFlowSchema() {
         WHERE p.po_session_item_id = i.id AND p.status <> 'cancelled' AND p.label_printed_at IS NOT NULL
       )
   `);
+}
+
+async function migrateLabelPrintItemOrderSchema() {
+  // Labels are printed in a persisted order so a batch print stays grouped per
+  // product across page reloads. `createdAt` cannot be used because bulk inserts
+  // share one timestamp and MySQL may return the tied rows in any order.
+  const queryInterface = sequelize.getQueryInterface();
+  let columns;
+  try {
+    columns = await queryInterface.describeTable('label_print_items');
+  } catch (error) {
+    if (error.original && error.original.code === 'ER_NO_SUCH_TABLE') return;
+    throw error;
+  }
+
+  if (!columns.sort_order) {
+    await queryInterface.addColumn('label_print_items', 'sort_order', {
+      type: DataTypes.INTEGER.UNSIGNED,
+      allowNull: true,
+    });
+  }
+
+  const indexes = await queryInterface.showIndex('label_print_items');
+  const hasOrderIndex = indexes.some((index) => (
+    index.name === 'label_print_items_job_sort_idx'
+    || (index.fields
+      && index.fields.length === 2
+      && index.fields[0].attribute === 'label_print_job_id'
+      && index.fields[1].attribute === 'sort_order')
+  ));
+  if (!hasOrderIndex) {
+    await queryInterface.addIndex('label_print_items', ['label_print_job_id', 'sort_order'], {
+      name: 'label_print_items_job_sort_idx',
+    });
+  }
+
+  // Backfill existing jobs by product name, SKU, then pack number. Only jobs
+  // that still have an unset row are touched so repeated runs are cheap.
+  const [jobs] = await sequelize.query(`
+    SELECT DISTINCT label_print_job_id
+    FROM label_print_items
+    WHERE sort_order IS NULL
+  `);
+  for (const job of jobs) {
+    const items = await LabelPrintItem.findAll({ where: { label_print_job_id: job.label_print_job_id } });
+    items.sort((left, right) => {
+      const leftLabel = left.label_snapshot || {};
+      const rightLabel = right.label_snapshot || {};
+      return String(leftLabel.product_name || '').localeCompare(String(rightLabel.product_name || ''))
+        || String(leftLabel.sku || '').localeCompare(String(rightLabel.sku || ''))
+        || (Number(leftLabel.pack_number) || 0) - (Number(rightLabel.pack_number) || 0)
+        || String(left.id).localeCompare(String(right.id));
+    });
+    for (let index = 0; index < items.length; index += 1) {
+      await items[index].update({ sort_order: index + 1 });
+    }
+  }
 }
 
 async function migrateRfidScanSessionSchema() {

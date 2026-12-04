@@ -544,8 +544,11 @@ async function createSessionPrintJob(sessionId, input) {
 
     // Print labels in a stable item-then-pack order so the physical stack is
     // easy to separate before the admin pastes the labels onto RFID tags.
+    // Group by product/SKU first so all labels for one product stay together.
     plans.sort((left, right) => (
-      String(left.item.createdAt).localeCompare(String(right.item.createdAt))
+      String(left.item.product_name_snapshot || '').localeCompare(String(right.item.product_name_snapshot || ''))
+      || String(left.item.sku_snapshot || '').localeCompare(String(right.item.sku_snapshot || ''))
+      || String(left.item.createdAt).localeCompare(String(right.item.createdAt))
       || left.po_session_item_id.localeCompare(right.po_session_item_id)
       || left.sequence_number - right.sequence_number
     ));
@@ -675,7 +678,7 @@ async function getPrintJob(jobId) {
         include: [{ model: RfidTag, as: 'rfidTag', attributes: ['id', 'rfid_number'] }],
       }],
     }],
-    order: [[{ model: LabelPrintItem, as: 'items' }, 'createdAt', 'ASC']],
+    order: [[{ model: LabelPrintItem, as: 'items' }, 'sort_order', 'ASC'], [{ model: LabelPrintItem, as: 'items' }, 'id', 'ASC']],
   });
 }
 
@@ -686,7 +689,12 @@ async function markPrintJobPrinted(jobId) {
     if (job.status === 'cancelled' || job.status === 'failed') return failure(409, 'This label print job cannot be marked as printed.');
     if (job.status === 'printed') return { status: 200, body: { success: true, data: job } };
 
-    const printItems = await LabelPrintItem.findAll({ where: { label_print_job_id: job.id }, transaction, lock: transaction.LOCK.UPDATE });
+    const printItems = await LabelPrintItem.findAll({
+      where: { label_print_job_id: job.id },
+      order: [['sort_order', 'ASC'], ['id', 'ASC']],
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
     const planIds = printItems.map((printItem) => printItem.po_pack_plan_id);
     const plans = await PoPackPlan.findAll({ where: { id: { [Op.in]: planIds } }, transaction, lock: transaction.LOCK.UPDATE });
     const printedAt = new Date();
@@ -864,6 +872,9 @@ async function createPrintJobForPlans({ session, plans, format, jobType, poSessi
       label_print_job_id: job.id,
       po_pack_plan_id: plan.id,
       print_version: printVersion,
+      // The caller sorts `plans`; persist that position so the API and the
+      // browser print page always render the same order.
+      sort_order: items.length + 1,
       label_snapshot: {
         session_number: session.session_number,
         sku: item.sku_snapshot,
@@ -886,6 +897,7 @@ async function createPrintJobForPlans({ session, plans, format, jobType, poSessi
 function getPrintJobInTransaction(jobId, transaction) {
   return LabelPrintJob.findByPk(jobId, {
     include: [{ model: LabelPrintItem, as: 'items' }],
+    order: [[{ model: LabelPrintItem, as: 'items' }, 'sort_order', 'ASC'], [{ model: LabelPrintItem, as: 'items' }, 'id', 'ASC']],
     transaction,
   });
 }

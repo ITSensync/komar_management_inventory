@@ -498,6 +498,7 @@ paths:
     get:
       tags: [Label Printing]
       summary: Get label data for frontend rendering or a print bridge
+      description: Items are returned in the persisted `sort_order` (product/SKU, then pack number) so the physical label stack is stable across reloads.
       responses:
         '200':
           description: Print job and label snapshots
