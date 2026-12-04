@@ -4,7 +4,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { ArrowLeft, Edit3, Plus, Printer, ScanLine, Sparkles, Trash2, Unlink } from "lucide-react";
+import { ArrowLeft, Edit3, Plus, Printer, ScanLine, Trash2, Unlink } from "lucide-react";
 import { api, type ApiEnvelope, type LabelPrintJob, type PackPlan, type PoSession, type PoSessionItem, type Product, getRepackRequirement, messageFromError } from "@/lib/api";
 import { ConfirmDialog, ErrorList, Field, PageState, StatusBadge } from "@/components/ui";
 import { RealtimeRfidScanner } from "@/components/rfid-realtime-scanner";
@@ -216,7 +216,7 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
               onClick={() => void createSessionPrintJob()}
               className="inline-flex items-center gap-2 rounded-lg bg-teal-300 px-4 py-2 text-sm font-bold text-slate-950 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              <Sparkles size={16} /> Cetak semua label{stats.unprinted > 0 ? ` (${stats.unprinted})` : ""}
+              <Printer size={16} /> Cetak semua label{stats.unprinted > 0 ? ` (${stats.unprinted})` : ""}
             </button>
             <button
               disabled={!allPrinted || pending}
