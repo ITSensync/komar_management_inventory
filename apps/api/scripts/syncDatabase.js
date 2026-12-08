@@ -160,7 +160,15 @@ async function migrateLabelPrintItemOrderSchema() {
   try {
     columns = await queryInterface.describeTable('label_print_items');
   } catch (error) {
-    if (error.original && error.original.code === 'ER_NO_SUCH_TABLE') return;
+    // Sequelize throws "No description found for ... table" when the table does
+    // not exist yet, without setting error.original.code. On a fresh database
+    // this function runs before sequelize.sync(), so skip it and let sync()
+    // create the table (including sort_order and its index).
+    const code = (error.original && error.original.code)
+      || (error.parent && error.parent.code);
+    const missingTable = code === 'ER_NO_SUCH_TABLE'
+      || /No description found for "label_print_items" table/i.test(error.message || '');
+    if (missingTable) return;
     throw error;
   }
 
