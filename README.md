@@ -36,6 +36,22 @@ docker compose ps
 
 Browser selalu mengakses API melalui `http://localhost:3001/api/...`. Next.js meneruskan request tersebut ke service API internal; nama Docker `api` tidak pernah dikirim ke browser.
 
+### Akses development melalui Cloudflare Quick Tunnel
+
+Jika handheld atau perangkat hardware berada di luar jaringan lokal, jalankan
+tunnel API pada host Docker:
+
+```powershell
+cloudflared tunnel --url http://127.0.0.1:3000
+```
+
+Gunakan URL `https://<api-tunnel>.trycloudflare.com` untuk mobile. Orange Pi
+harus menggunakan `wss://<api-tunnel>.trycloudflare.com/ws`. Quick Tunnel hanya
+untuk development/testing: URL berubah, tidak memiliki uptime guarantee, dan
+REST API saat ini belum memakai login/JWT. Lihat [arsitektur](docs/ARCHITECTURE.md),
+[kontrak mobile](docs/mobile/site-employee-placement-integration.md), dan
+[kontrak Orange Pi](docs/hardware/orangepi-rfid-websocket.md).
+
 Untuk menghentikan stack tanpa menghapus data:
 
 ```bash
@@ -65,22 +81,29 @@ API menggunakan `npm` dan web menggunakan `pnpm`; masing-masing lockfile diperta
 
 ## Dokumentasi
 
-Implementasi aktif saat ini berfokus pada alur Admin:
+Implementasi aktif saat ini berfokus pada alur Admin dan placement awal Site Employee:
 
 ```text
-Produk → Session PO → RFID → Label
+Produk → Session PO → Cetak semua label → Scan RFID per item → Complete session
+→ Scan mobile → Pilih rak → Placement → Opname / outbound / trash
 ```
 
-Receiving gudang, lokasi/rak, opname, relokasi, outbound, mobile, autentikasi, dan
-multi-site masih berada pada roadmap dan belum menjadi bagian dari schema aktif.
+Placement, relocation, opname, outbound, dan trash hanya menerima RFID yang
+sudah melewati gate Admin (label tercetak, RFID terpasang, item `printed`, dan
+session `completed`). Autentikasi dan multi-site masih berada pada roadmap.
+Mobile React Native berada di repo terpisah dan menggunakan API repo ini.
 
 - [Arsitektur dan batas layanan](docs/ARCHITECTURE.md)
 - [PRD](docs/PRD_KOMAR_Inventory_Management.md)
 - [Kontrak frontend PO/RFID](docs/api/frontend-po-rfid-guide.md)
 - [Panduan backend repack](docs/api/backend-po-repack-guide.md)
+- [Kontrak mobile site employee](docs/mobile/site-employee-placement-integration.md)
 - [OpenAPI](apps/api/docs/openapi.yaml) — sumber kebenaran endpoint yang juga disajikan oleh Swagger.
 - [ERD](docs/database/ERD_KOMAR_Inventory_Management.md)
 - [Integrasi Orange Pi RFID USB Serial](docs/hardware/orangepi-rfid-websocket.md)
+- [Panduan hardware team](docs/hardware/hardware-team-integration-guide.md)
+- [Flow hardware outbound/trash](docs/hardware/outbound-trash-hardware-integration.md)
+- [Panduan API outbound/trash](docs/api/outbound-trash-api-guide.md)
 
 ## Git
 

@@ -58,6 +58,9 @@ export function PrintJobPage({ printJobId, sessionId }: { printJobId: string; se
         <p className="text-xs font-bold tracking-[.14em] text-teal-300">PRINT JOB</p>
         <h1 className="mt-1 font-mono text-2xl font-black">{job.id}</h1>
         <p className="mt-2 text-sm text-slate-400">Preview memakai snapshot label dari server, bukan data katalog live.</p>
+        <p className="mt-1 text-sm font-semibold text-teal-200">
+          {job.label_count ?? job.items.length} label{job.po_session_item_id ? "" : " · cetak massal satu session"}
+        </p>
       </div>
       <StatusBadge value={job.status}/>
     </header>
@@ -70,12 +73,13 @@ export function PrintJobPage({ printJobId, sessionId }: { printJobId: string; se
       <button onClick={() => void load()} className="inline-flex items-center gap-2 rounded-lg border border-slate-600 px-3 py-2 text-sm"><RefreshCcw size={16}/> Perbarui status</button>
     </div>
     {job.status === "generated" && <p className="no-print mt-4 rounded-lg border border-amber-300/30 bg-amber-300/10 p-3 text-sm text-amber-100">Jangan tandai printed sebelum printer fisik benar-benar berhasil mencetak semua label.</p>}
+    {job.status === "printed" && <p className="no-print mt-4 rounded-lg border border-teal-300/30 bg-teal-300/10 p-3 text-sm text-teal-100">Label siap ditempel ke RFID. Setelah semua label ditempel, kembali ke session dan scan RFID per item. Session baru bisa diselesaikan setelah seluruh RFID terpasang.</p>}
     <section className="print-labels mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
       {job.items.map(({ label_snapshot: label }, index) => <article key={`${label.label_code}-${index}`} className="print-card rounded-xl border border-slate-600 bg-white p-5 text-slate-950 shadow-xl">
         <h2 className="label-product text-2xl font-black leading-none">{label.product_name}</h2>
         <div className="label-divider my-5 border-t border-slate-300"/>
-        <div className="label-meta grid grid-cols-2 gap-x-4 gap-y-3">
-          <div className="label-session col-span-2 min-w-0">
+        <div className="label-meta grid grid-cols-2 gap-x-4 gap-y-3 text-center">
+          <div className="label-session min-w-0">
             <span className="label-key block text-xs text-slate-500">Session</span>
             <strong className="label-value block truncate font-mono text-base font-black">{label.session_number}</strong>
           </div>
@@ -83,13 +87,10 @@ export function PrintJobPage({ printJobId, sessionId }: { printJobId: string; se
             <span className="label-key block text-xs text-slate-500">Isi</span>
             <strong className="label-value block truncate text-base font-black">{label.units} {label.base_unit}</strong>
           </div>
-          <div className="min-w-0">
+          <div className="label-expiry col-span-2 min-w-0">
             <span className="label-key block text-xs text-slate-500">Expiry</span>
             <strong className="label-value block truncate text-base font-black">{label.expiry_date ?? "—"}</strong>
           </div>
-        </div>
-        <div className="label-rfid mt-5 rounded border border-slate-300 p-3">
-          <p className="label-rfid-value break-all font-mono text-sm font-black">{label.rfid_uid}</p>
         </div>
       </article>)}
     </section>

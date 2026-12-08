@@ -1,5 +1,5 @@
 const sessionFields = ['session_number', 'reference_number', 'notes'];
-const itemFields = ['product_id', 'ordered_supplier_pack_quantity', 'min_outbound_units', 'expires_on', 'notes'];
+const itemFields = ['product_id', 'ordered_supplier_pack_quantity', 'expires_on', 'notes'];
 
 function normalizePoSession(input, current) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
@@ -41,7 +41,6 @@ function normalizePoSessionItem(input) {
   const data = {
     product_id: normalizeUuid(input.product_id, 'product_id', errors),
     ordered_supplier_pack_quantity: normalizePositiveInteger(input.ordered_supplier_pack_quantity, 'ordered_supplier_pack_quantity', errors),
-    min_outbound_units: normalizePositiveInteger(input.min_outbound_units, 'min_outbound_units', errors),
     expires_on: normalizeOptionalDate(input.expires_on, 'expires_on', errors),
     notes: normalizeOptionalText(input.notes, 'notes', 5000, errors),
   };
@@ -53,6 +52,10 @@ function calculateRepackPlan({ orderedSupplierPackQuantity, supplierPackUnits, m
   const errors = [];
   if (!Number.isInteger(supplierPackUnits) || supplierPackUnits < 1) {
     errors.push({ field: 'product_id', message: 'Product must have a positive supplier_pack_units value before it can be used in a PO session.' });
+    return { errors };
+  }
+  if (!Number.isInteger(minOutboundUnits) || minOutboundUnits < 1) {
+    errors.push({ field: 'product_id', message: 'Product must have a positive min_outbound_units value before it can be used in a PO session.' });
     return { errors };
   }
   const orderedQuantity = orderedSupplierPackQuantity * supplierPackUnits;
@@ -81,6 +84,56 @@ function normalizePrintFormat(value) {
   return value === undefined ? { data: 'pdf', errors: [] } : ['pdf', 'zpl'].includes(value)
     ? { data: value, errors: [] }
     : { data: undefined, errors: [{ field: 'format', message: 'Must be pdf or zpl.' }] };
+}
+
+function activePackPlans(plans) {
+  return (plans || []).filter((plan) => plan.status !== 'cancelled');
+}
+
+function planHasPrintedLabel(plan) {
+  return Boolean(plan && (plan.label_printed_at || plan.status === 'label_printed'));
+}
+
+function packPlanIsComplete(plan) {
+  return Boolean(
+    plan
+    && plan.status === 'label_printed'
+    && plan.rfid_tag_id
+    && planHasPrintedLabel(plan),
+  );
+}
+
+function summarizePackPlans(plans) {
+  const active = activePackPlans(plans);
+  const total = active.length;
+  const labeled = active.filter(planHasPrintedLabel).length;
+  const assigned = active.filter((plan) => Boolean(plan.rfid_tag_id)).length;
+  return {
+    total,
+    labeled,
+    assigned,
+    all_labeled: total > 0 && labeled === total,
+    all_assigned: total > 0 && assigned === total,
+  };
+}
+
+/**
+ * Derives the item status from the real pack-plan state so the labels-first and
+ * legacy scan-first flows share one source of truth.
+ *
+ * - printed: every label exists and every RFID is assigned
+ * - labels_printed: every label exists, RFID still incomplete
+ * - ready_to_print: every RFID is assigned, labels still incomplete
+ * - pending_tags: neither side is complete yet
+ */
+function deriveItemStatus({ itemStatus, plans } = {}) {
+  if (itemStatus === 'cancelled') return 'cancelled';
+  const summary = summarizePackPlans(plans);
+  if (summary.total === 0) return itemStatus || 'pending_tags';
+  if (summary.all_labeled && summary.all_assigned) return 'printed';
+  if (summary.all_labeled) return 'labels_printed';
+  if (summary.all_assigned) return 'ready_to_print';
+  return 'pending_tags';
 }
 
 function normalizeText(value, field, maxLength, errors, uppercase = false) {
@@ -133,4 +186,14 @@ function normalizeOptionalDate(value, field, errors) {
   return value;
 }
 
-module.exports = { calculateRepackPlan, normalizePoSession, normalizePoSessionItem, normalizePrintFormat };
+module.exports = {
+  activePackPlans,
+  calculateRepackPlan,
+  deriveItemStatus,
+  normalizePoSession,
+  normalizePoSessionItem,
+  normalizePrintFormat,
+  packPlanIsComplete,
+  planHasPrintedLabel,
+  summarizePackPlans,
+};

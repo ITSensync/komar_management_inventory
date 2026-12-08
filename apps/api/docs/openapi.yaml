@@ -2,16 +2,24 @@ openapi: 3.0.3
 info:
   title: KOMAR RFID Inventory API
   version: 1.0.0
-  description: API internal untuk katalog produk, persiapan session PO, assignment tag RFID, dan job label gudang.
+  description: API internal untuk katalog produk, persiapan session PO, assignment tag RFID, inventory placement, outbound/trash, reader scan realtime, dan job label gudang.
 servers:
   - url: http://localhost:3000
     description: Local development
+  - url: https://{apiTunnel}.trycloudflare.com
+    description: Cloudflare Quick Tunnel for development/testing only
+    variables:
+      apiTunnel:
+        default: example
+        description: Temporary tunnel hostname printed by cloudflared
 tags:
   - name: System
   - name: Products
   - name: RFID Tags
   - name: PO Sessions
   - name: Label Printing
+  - name: Racks
+  - name: Site Employee Placement
 paths:
   /health:
     get:
@@ -263,19 +271,20 @@ paths:
       - $ref: '#/components/parameters/PoSessionId'
     post:
       tags: [PO Sessions]
-      summary: Explicitly close an active PO session after every item label has been printed
+      summary: Explicitly close an active PO session after every label is printed and every RFID is assigned
+      description: The backend validates each pack plan explicitly. Completion is rejected while any pack plan is missing label_printed_at, rfid_tag_id, the label_printed status, or while an item is not printed. Downstream placement, relocation, opname, outbound, and trash require this completed session.
       responses:
         '200':
           description: PO session completed
         '409':
-          description: One or more items still need RFID assignment or printed labels
+          description: One or more items still need printed labels, RFID assignment, or item completion
   /api/po-sessions/{id}/items:
     parameters:
       - $ref: '#/components/parameters/PoSessionId'
     post:
       tags: [PO Sessions]
       summary: Add an item and generate RFID pack plans
-      description: The backend calculates total base units from ordered_supplier_pack_quantity and the product supplier_pack_units. The resulting total must divide evenly by min_outbound_units; one plan is created for each RFID.
+      description: The backend reads supplier_pack_units and min_outbound_units from the selected product, calculates total base units from ordered_supplier_pack_quantity, and requires the resulting total to divide evenly by the product min_outbound_units. One plan is created for each RFID.
       requestBody:
         required: true
         content:
@@ -285,13 +294,30 @@ paths:
       responses:
         '201':
           description: Item and pack plans created
+  /api/po-sessions/{id}/print-jobs:
+    parameters:
+      - $ref: '#/components/parameters/PoSessionId'
+    post:
+      tags: [Label Printing]
+      summary: Generate one batch label job for every unprinted pack plan in a PO session
+      description: Returns a single print job covering all pack plans whose label has not been printed yet. Labels are generic (product name, session, repack contents, expiry) and do not include the RFID UID, pack number, or label code. Plans are ordered by item creation order and then pack sequence, so the admin can print the whole batch once, paste the labels onto RFID tags, and scan each item. Items added after a batch are included in the next batch. Older generated item jobs in the same session are cancelled to avoid duplicate label printing.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PrintFormatInput'
+      responses:
+        '201':
+          description: Session-wide batch print job created
+        '409':
+          description: Session is not active or every label in the session has already been printed
   /api/po-session-items/{id}:
     parameters:
       - $ref: '#/components/parameters/PoSessionItemId'
     patch:
       tags: [PO Sessions]
-      summary: Replace an item before any RFID has been assigned
-      description: The full item payload is required. Existing empty pack plans are recalculated.
+      summary: Replace an item before any RFID is assigned or label is printed
+      description: The full item payload is required. Existing empty pack plans are recalculated. Rejected once the item has an RFID assignment or a printed label.
       requestBody:
         required: true
         content:
@@ -302,21 +328,22 @@ paths:
         '200':
           description: Item and empty pack plans updated
         '409':
-          description: Item already has RFID assignments or its session is not active
+          description: Item already has RFID assignments or printed labels, or its session is not active
     delete:
       tags: [PO Sessions]
-      summary: Delete an item before any RFID has been assigned
+      summary: Delete an item before any RFID is assigned or label is printed
       responses:
         '200':
           description: Item deleted
         '409':
-          description: Item already has RFID assignments or its session is not active
+          description: Item already has RFID assignments or printed labels, or its session is not active
   /api/po-session-items/{id}/rfid-scans:
     parameters:
       - $ref: '#/components/parameters/PoSessionItemId'
     post:
       tags: [PO Sessions]
       summary: Register scanned UID and atomically assign it to the next empty pack plan
+      description: The labels-first flow requires this item's labels to be printed before the first RFID scan. In-flight legacy items that already have at least one assigned RFID may continue scanning without that gate. When the label already exists, the pack plan moves directly to label_printed; otherwise the legacy tag_assigned state is used. An unknown UID scanned from the Admin realtime PO flow is registered and assigned atomically. A UID cannot be duplicated within one request, PO item, or active PO session, and cannot be reused while its current lifecycle is placed/relocation or assigned to another PO. A registered RFID can be assigned again only after an explicit release or after its previous pack reaches outbound or trash and the terminal action releases the tag for reuse.
       requestBody:
         required: true
         content:
@@ -327,7 +354,11 @@ paths:
         '201':
           description: One or more UID assignments created
         '409':
-          description: UID unavailable or all plans are filled
+          description: Labels not printed yet, UID unavailable, duplicated, still placed/assigned, inconsistent, or all plans are filled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/po-session-items/{id}/rfid-progress:
     parameters:
       - $ref: '#/components/parameters/PoSessionItemId'
@@ -351,8 +382,10 @@ paths:
       responses:
         '201':
           description: Realtime scan session created and reader start command sent
+        '200':
+          description: Existing active scan session for the same item and reader was resumed
         '409':
-          description: Item already has an active scan session
+          description: Labels are not printed yet, item does not need RFID, or item already has an active scan session on another connected reader
         '503':
           description: Reader gateway is not connected
   /api/rfid-scan-sessions/{id}:
@@ -387,12 +420,37 @@ paths:
           description: Scan session stopped
         '404':
           description: Scan session not found
+  /api/mobile/placements/terminal-scan-sessions:
+    post:
+      tags: [Site Employee Placement]
+      summary: Start a reader-only scan session for outbound or trash
+      description: The reader only reports RFID UIDs. Scanning never changes inventory; the web or mobile client must preview and submit the terminal movement separately.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TerminalScanSessionStartRequest'
+      responses:
+        '201':
+          description: Terminal reader scan session created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TerminalScanSessionResponse'
+        '400':
+          description: Invalid movement type
+        '409':
+          description: Reader already has an active scan session
+        '503':
+          description: Reader gateway is not connected
   /api/po-session-items/{id}/print-jobs:
     parameters:
       - $ref: '#/components/parameters/PoSessionItemId'
     post:
       tags: [Label Printing]
-      summary: Generate labels for every RFID pack plan of an item
+      summary: Generate an item-level label job for any remaining unprinted pack plans
+      description: Kept for legacy and troubleshooting flows. The preferred flow is the session-wide batch endpoint. RFID assignments are no longer required before printing, because labels are generic.
       requestBody:
         content:
           application/json:
@@ -404,22 +462,26 @@ paths:
         '200':
           description: Existing generated or printed initial print job reused; response includes reused=true
         '409':
-          description: Required RFID assignments are incomplete
+          description: Session is not active, the item has no pack plans, or every label is already printed
   /api/po-pack-plans/{id}/rfid:
     parameters:
       - $ref: '#/components/parameters/PoPackPlanId'
     delete:
       tags: [PO Sessions]
-      summary: Release an RFID assignment before the label is printed
+      summary: Release an RFID assignment while the PO session is still active
+      description: Release clears the RFID assignment so the tag becomes available again. Printed labels are generic and stay attached to the pack plan, so label_printed_at is preserved and the item status is re-derived from the remaining pack plans.
       responses:
         '200':
           description: RFID released
+        '409':
+          description: The PO session is no longer active
   /api/po-pack-plans/{id}/reprint:
     parameters:
       - $ref: '#/components/parameters/PoPackPlanId'
     post:
       tags: [Label Printing]
       summary: Generate a versioned reprint job for one pack plan
+      description: The pack plan must already have a printed label. RFID assignment is not required for a reprint because labels are generic.
       requestBody:
         content:
           application/json:
@@ -428,12 +490,15 @@ paths:
       responses:
         '201':
           description: Reprint job created
+        '409':
+          description: The label has not been printed yet
   /api/print-jobs/{id}:
     parameters:
       - $ref: '#/components/parameters/PrintJobId'
     get:
       tags: [Label Printing]
       summary: Get label data for frontend rendering or a print bridge
+      description: Items are returned in the persisted `sort_order` (product/SKU, then pack number) so the physical label stack is stable across reloads.
       responses:
         '200':
           description: Print job and label snapshots
@@ -443,9 +508,361 @@ paths:
     post:
       tags: [Label Printing]
       summary: Mark a completed printer job as printed
+      description: Sets label_printed_at on every pack plan in the job. A pack plan that already has an RFID moves to label_printed; an untagged pack stays pending until its RFID is scanned. The item status is then re-derived, moving to labels_printed or printed when all labels exist.
       responses:
         '200':
-          description: Print job and pack plans updated
+          description: Print job, pack plans, and item statuses updated
+  /api/racks:
+    get:
+      tags: [Racks]
+      summary: List warehouse racks
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [active, inactive]
+      responses:
+        '200':
+          description: Rack list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RackListResponse'
+    post:
+      tags: [Racks]
+      summary: Create a rack from Admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RackCreateInput'
+      responses:
+        '201':
+          description: Rack created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RackResponse'
+        '400':
+          $ref: '#/components/responses/ProductValidationError'
+        '409':
+          description: Rack code is already registered
+  /api/racks/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [Racks]
+      summary: Get a rack
+      responses:
+        '200':
+          description: Rack detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RackResponse'
+        '404':
+          description: Rack not found
+    patch:
+      tags: [Racks]
+      summary: Update or deactivate a rack
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RackUpdateInput'
+      responses:
+        '200':
+          description: Rack updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RackResponse'
+        '404':
+          description: Rack not found
+  /api/mobile/racks:
+    get:
+      tags: [Site Employee Placement]
+      summary: List active racks for mobile
+      description: Mobile can select a rack but cannot create or modify master racks.
+      responses:
+        '200':
+          description: Active rack list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RackListResponse'
+  /api/mobile/placements/preview:
+    post:
+      tags: [Site Employee Placement]
+      summary: Validate scanned RFID numbers without changing inventory
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlacementPreviewRequest'
+      responses:
+        '200':
+          description: Preview result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlacementPreviewResponse'
+        '400':
+          description: Invalid RFID list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/mobile/placements:
+    post:
+      tags: [Site Employee Placement]
+      summary: Place scanned repack products into an active rack
+      description: Atomically changes every submitted pack plan from unplaced to placed and records one movement per RFID.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlacementRequest'
+      responses:
+        '201':
+          description: Placement completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlacementResponse'
+        '400':
+          description: Request validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Rack not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Rack, RFID, or idempotency conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/mobile/placements/relocation/preview:
+    post:
+      tags: [Site Employee Placement]
+      summary: Preview a multi-source relocation without changing inventory
+      description: Select one active destination rack, scan RFID packs from one or more source racks, and review every item before the atomic relocation submit.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RelocationPreviewRequest'
+      responses:
+        '200':
+          description: Relocation preview including source and destination rack details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RelocationPreviewResponse'
+        '400':
+          description: Invalid RFID list or destination rack input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Destination rack not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Destination rack is inactive
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/mobile/placements/relocation:
+    post:
+      tags: [Site Employee Placement]
+      summary: Relocate placed RFID packs to another active rack
+      description: Relocation is the only rack action allowed after initial placement. The RFID must already be placed and the destination must differ from its current rack.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlacementRequest'
+      responses:
+        '201':
+          description: Relocation completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryMovementResponse'
+        '400':
+          description: Request validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Rack not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: RFID lifecycle or idempotency conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/mobile/placements/outbound:
+    post:
+      tags: [Site Employee Placement]
+      summary: Mark placed RFID packs as outbound
+      description: Changes placed packs to outbound, clears their current rack, and makes the RFID available for reuse.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryActionRequest'
+      responses:
+        '201':
+          description: Outbound completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryMovementResponse'
+        '400':
+          description: Request validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: RFID lifecycle or idempotency conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/mobile/placements/outbound/preview:
+    post:
+      tags: [Site Employee Placement]
+      summary: Preview placed RFID packs before outbound submit
+      description: Read-only validation. No movement, stock, location, or RFID status is changed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryPreviewRequest'
+      responses:
+        '200':
+          description: Outbound preview
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TerminalMovementPreviewResponse'
+        '400':
+          description: Invalid RFID list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/mobile/placements/trash:
+    post:
+      tags: [Site Employee Placement]
+      summary: Mark placed RFID packs as trash
+      description: Changes placed packs to trash, clears their current rack, and makes the RFID available for reuse.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryActionRequest'
+      responses:
+        '201':
+          description: Trash action completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryMovementResponse'
+        '400':
+          description: Request validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: RFID lifecycle or idempotency conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/mobile/placements/trash/preview:
+    post:
+      tags: [Site Employee Placement]
+      summary: Preview placed RFID packs before trash submit
+      description: Read-only validation. No movement, stock, location, or RFID status is changed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryPreviewRequest'
+      responses:
+        '200':
+          description: Trash preview
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TerminalMovementPreviewResponse'
+        '400':
+          description: Invalid RFID list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/mobile/placements/history:
+    get:
+      tags: [Site Employee Placement]
+      summary: List simple placement history for mobile
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Placement history
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlacementHistoryResponse'
 components:
   parameters:
     ProductId:
@@ -560,7 +977,7 @@ components:
           nullable: true
     PoSessionItemInput:
       type: object
-      required: [product_id, ordered_supplier_pack_quantity, min_outbound_units]
+      required: [product_id, ordered_supplier_pack_quantity]
       properties:
         product_id:
           type: string
@@ -569,11 +986,6 @@ components:
           type: integer
           minimum: 1
           example: 50
-        min_outbound_units:
-          type: integer
-          minimum: 1
-          description: Quantity represented by one warehouse repack, RFID, and label.
-          example: 5
         expires_on:
           type: string
           format: date
@@ -794,6 +1206,49 @@ components:
           minimum: 30
           maximum: 3600
           default: 600
+    TerminalScanSessionStartRequest:
+      type: object
+      required: [movement_type]
+      properties:
+        movement_type:
+          type: string
+          enum: [outbound, trash]
+          description: Terminal action that will be previewed after the reader scan.
+        reader_code:
+          type: string
+          example: orangepi-reader-01
+        ttl_seconds:
+          type: integer
+          minimum: 30
+          maximum: 3600
+          default: 600
+    TerminalScanSessionResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          required: [id, reader_code, scan_type, movement_type, status, expires_at]
+          properties:
+            id:
+              type: string
+              format: uuid
+            reader_code:
+              type: string
+            scan_type:
+              type: string
+              enum: [terminal_movement]
+            movement_type:
+              type: string
+              enum: [outbound, trash]
+            status:
+              type: string
+              enum: [starting, active, stopped, completed, failed, expired]
+            expires_at:
+              type: string
+              format: date-time
     RfidRegistrationResponse:
       type: object
       required: [success, total_requested, total_inserted, total_errors, results, errors]
@@ -846,9 +1301,434 @@ components:
           example: E2806894000040168D432183
         code:
           type: string
-          enum: [invalid_uid, duplicate_in_request, already_registered]
+          enum: [invalid_uid, duplicate_in_request, RFID_ALREADY_REGISTERED]
         message:
           type: string
+    Rack:
+      type: object
+      required: [id, code, name, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+          maxLength: 100
+          example: RAK-01
+        name:
+          type: string
+          maxLength: 255
+          example: Rak Susu
+        description:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum: [active, inactive]
+    RackCreateInput:
+      type: object
+      required: [code, name]
+      properties:
+        code:
+          type: string
+          example: RAK-01
+        name:
+          type: string
+          example: Rak Susu
+        description:
+          type: string
+          nullable: true
+    RackUpdateInput:
+      type: object
+      minProperties: 1
+      properties:
+        code:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum: [active, inactive]
+    RackResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: '#/components/schemas/Rack'
+    RackListResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Rack'
+    PlacementPreviewRequest:
+      type: object
+      required: [rfid_numbers]
+      properties:
+        rfid_numbers:
+          type: array
+          minItems: 1
+          items:
+            type: string
+          example: [E2806894000040168D432183, E2806894000040168D43218C]
+    RelocationPreviewRequest:
+      type: object
+      required: [rack_id, rfid_numbers]
+      properties:
+        rack_id:
+          type: string
+          format: uuid
+          description: One active destination rack for all submitted RFID packs.
+        rfid_numbers:
+          type: array
+          minItems: 1
+          items:
+            type: string
+          description: RFID packs may come from multiple source racks.
+    PlacementRequest:
+      type: object
+      required: [rack_id, rfid_numbers, client_request_id]
+      properties:
+        rack_id:
+          type: string
+          format: uuid
+        rfid_numbers:
+          type: array
+          minItems: 1
+          items:
+            type: string
+        client_request_id:
+          type: string
+          maxLength: 100
+          description: Stable ID generated by mobile and reused for safe retries.
+    InventoryActionRequest:
+      type: object
+      required: [rfid_numbers, client_request_id]
+      properties:
+        rfid_numbers:
+          type: array
+          minItems: 1
+          items:
+            type: string
+        client_request_id:
+          type: string
+          maxLength: 100
+          description: Stable ID generated by mobile and reused for safe retries.
+    InventoryPreviewRequest:
+      type: object
+      required: [rfid_numbers]
+      properties:
+        rfid_numbers:
+          type: array
+          minItems: 1
+          items:
+            type: string
+          description: Normalized and deduplicated RFID UIDs collected from the reader.
+    TerminalMovementPreviewResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          type: object
+          required: [movement_type, eligible, total_requested, total_eligible, items]
+          properties:
+            movement_type:
+              type: string
+              enum: [outbound, trash]
+            eligible:
+              type: boolean
+              description: True only when all submitted RFID packs are eligible.
+            total_requested:
+              type: integer
+            total_eligible:
+              type: integer
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/TerminalMovementPreviewItem'
+    TerminalMovementPreviewItem:
+      allOf:
+        - $ref: '#/components/schemas/PlacementPreviewItem'
+      description: Eligible items contain product, pack, expiry, and current rack details. Invalid items contain error_code and message.
+    PlacementPreviewResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          type: object
+          required: [eligible, items]
+          properties:
+            eligible:
+              type: boolean
+              description: True only when every submitted RFID item is eligible.
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/PlacementPreviewItem'
+    PlacementPreviewItem:
+      type: object
+      required: [rfid_number, eligible]
+      properties:
+        rfid_number:
+          type: string
+        eligible:
+          type: boolean
+        error_code:
+          type: string
+          description: Present when the RFID cannot be placed.
+          enum: [RFID_NOT_REGISTERED, PACK_PLAN_NOT_FOUND, RFID_ADMIN_NOT_READY, RFID_ALREADY_PLACED, RFID_ACTION_ALREADY_COMPLETED, PACK_PLAN_CANCELLED, RFID_NOT_PLACED, RFID_LOCATION_NOT_FOUND, SAME_RACK]
+        message:
+          type: string
+        rfid_tag_id:
+          type: integer
+        pack_plan_id:
+          type: string
+          format: uuid
+        pack_number:
+          type: integer
+        label_code:
+          type: string
+          nullable: true
+        product_id:
+          type: string
+          format: uuid
+        sku:
+          type: string
+        product_name:
+          type: string
+        units:
+          type: integer
+        base_unit:
+          type: string
+        expires_on:
+          type: string
+          format: date
+          nullable: true
+        placement_status:
+          type: string
+          enum: [unplaced, placed, outbound, trash]
+        current_rack:
+          allOf:
+            - $ref: '#/components/schemas/Rack'
+          nullable: true
+        admin_readiness:
+          type: object
+          description: Present on any scanned RFID that cannot proceed. It lists each Admin prerequisite and the exact steps still missing.
+          properties:
+            eligible:
+              type: boolean
+              description: True only when every Admin prerequisite is satisfied.
+            assigned:
+              type: boolean
+              description: The RFID is assigned to this pack plan.
+            labels_printed:
+              type: boolean
+              description: The pack plan has label_printed_at or is already in label_printed status.
+            item_printed:
+              type: boolean
+              description: The PO session item status is printed.
+            session_completed:
+              type: boolean
+              description: The PO session status is completed.
+            missing_steps:
+              type: array
+              description: Granular list of steps that still block the downstream action.
+              items:
+                type: string
+                enum: [rfid_not_assigned, labels_not_printed, item_not_printed, session_not_completed]
+    RelocationPreviewResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          required: [eligible, target_rack, items]
+          properties:
+            eligible:
+              type: boolean
+              description: True only when every scanned RFID can be relocated.
+            target_rack:
+              $ref: '#/components/schemas/Rack'
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/RelocationPreviewItem'
+    RelocationPreviewItem:
+      allOf:
+        - $ref: '#/components/schemas/PlacementPreviewItem'
+        - type: object
+          properties:
+            units:
+              type: integer
+            base_unit:
+              type: string
+            target_rack:
+              $ref: '#/components/schemas/Rack'
+          description: Eligible items include current_rack and target_rack; invalid items include error_code and message.
+    PlacementResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success:
+          type: boolean
+        reused:
+          type: boolean
+        data:
+          type: object
+          required: [client_request_id, rack, total_placed, placed_at, items]
+          properties:
+            client_request_id:
+              type: string
+            rack:
+              $ref: '#/components/schemas/Rack'
+            total_placed:
+              type: integer
+            placed_at:
+              type: string
+              format: date-time
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/PlacementItem'
+    InventoryMovementResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        reused:
+          type: boolean
+        data:
+          type: object
+          required: [client_request_id, movement_type, total_processed, processed_at, items]
+          properties:
+            client_request_id:
+              type: string
+            movement_type:
+              type: string
+              enum: [relocation, outbound, trash]
+            from_rack:
+              allOf:
+                - $ref: '#/components/schemas/Rack'
+              nullable: true
+            rack:
+              allOf:
+                - $ref: '#/components/schemas/Rack'
+              nullable: true
+            total_processed:
+              type: integer
+            processed_at:
+              type: string
+              format: date-time
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/PlacementItem'
+    PlacementItem:
+      type: object
+      required: [rfid_number, rfid_tag_id, pack_plan_id, pack_number, product_id, sku, product_name, placement_status]
+      properties:
+        rfid_number:
+          type: string
+        rfid_tag_id:
+          type: integer
+        pack_plan_id:
+          type: string
+          format: uuid
+        pack_number:
+          type: integer
+        label_code:
+          type: string
+          nullable: true
+        product_id:
+          type: string
+          format: uuid
+        sku:
+          type: string
+        product_name:
+          type: string
+        units:
+          type: integer
+        base_unit:
+          type: string
+        expires_on:
+          type: string
+          format: date
+          nullable: true
+        placement_status:
+          type: string
+          enum: [unplaced, placed, outbound, trash]
+        current_rack:
+          allOf:
+            - $ref: '#/components/schemas/Rack'
+          nullable: true
+    PlacementHistoryResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          type: object
+          required: [total, limit, offset, items]
+          properties:
+            total:
+              type: integer
+              minimum: 0
+            limit:
+              type: integer
+              minimum: 1
+            offset:
+              type: integer
+              minimum: 0
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/PlacementHistoryItem'
+    PlacementHistoryItem:
+      type: object
+      required: [id, created_at, movement_type, client_request_id, item]
+      properties:
+        id:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+        movement_type:
+          type: string
+          enum: [placement, relocation, outbound, trash]
+        client_request_id:
+          type: string
+        from_rack:
+          allOf:
+            - $ref: '#/components/schemas/Rack'
+          nullable: true
+        rack:
+          allOf:
+            - $ref: '#/components/schemas/Rack'
+          nullable: true
+        item:
+          $ref: '#/components/schemas/PlacementItem'
     SuccessMessage:
       type: object
       required: [success, message]
@@ -865,5 +1745,33 @@ components:
         success:
           type: boolean
           example: false
+        message:
+          type: string
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/ErrorDetail'
+    ErrorDetail:
+      type: object
+      properties:
+        field:
+          type: string
+        code:
+          type: string
+        error_code:
+          type: string
+          example: RFID_ADMIN_NOT_READY
+        rfid_number:
+          type: string
+        missing_steps:
+          type: array
+          description: Granular Admin steps that still block the action.
+          items:
+            type: string
+            enum: [rfid_not_assigned, labels_not_printed, item_not_printed, session_not_completed, no_pack_plans, pack_plan_not_ready]
+        admin_readiness:
+          type: object
+          description: Per-UID Admin readiness snapshot, including eligible and missing_steps.
+          additionalProperties: true
         message:
           type: string

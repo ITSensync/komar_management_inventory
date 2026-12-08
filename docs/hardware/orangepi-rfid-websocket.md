@@ -1,297 +1,65 @@
-# Kontrak Integrasi RFID Reader Orange Pi
+# Orange Pi RFID Gateway — WebSocket Contract
 
-> Versi kontrak: 0.3 — API configuration, acknowledgment, retry/idempotensi, resume, status
-> reader, heartbeat, dan safety stop sudah didefinisikan.
+Dokumen ini menjelaskan koneksi gateway Orange Pi ke API KOMAR. Gateway membaca RFID melalui USB Serial/UHF reader dan meneruskan event ke backend. Gateway tidak menulis langsung ke MySQL.
 
-Dokumen ini adalah kontrak integrasi antara **repository hardware Orange Pi**
-dan project KOMAR. Source code gateway, driver reader, parser USB Serial, serta
-service systemd berada di repository hardware terpisah dan tidak disimpan di
-project ini.
-
-Project KOMAR hanya menyediakan:
-
-- WebSocket backend pada `/ws`;
-- scan session dan validasi assignment RFID;
-- penyimpanan ke MySQL;
-- dashboard realtime.
-
-## 1. Arsitektur
+## Peran koneksi
 
 ```text
-RFID Reader USB Serial
-        |
-        | /dev/ttyUSB* atau /dev/ttyACM*
-        v
-Orange Pi Gateway (repository terpisah)
-        |
-        | WebSocket /ws
-        v
-KOMAR API (port 3000)
-        |
-        +--> MySQL: rfid_scan_sessions, rfid_scan_events, rfid_tags
-        |
-        +--> WebSocket dashboard
+RFID reader USB Serial
+  -> Orange Pi gateway
+  -> WebSocket API /ws
+  -> rfid_scan_sessions dan rfid_scan_events
 ```
 
-Orange Pi tidak boleh mengakses MySQL secara langsung. Backend KOMAR menjadi
-satu-satunya pihak yang memvalidasi dan menyimpan assignment RFID.
+## URL WebSocket
 
-## 2. Tanggung jawab repository hardware
+### Local/LAN development
 
-Repository Orange Pi harus menangani:
+```text
+ws://192.168.18.16:3000/ws
+```
 
-1. membuka device USB Serial reader;
-2. mengatur baud rate, data bits, stop bits, dan parity;
-3. membaca serta mem-parsing frame sesuai dokumentasi vendor reader;
-4. normalisasi UID menjadi string uppercase;
-5. koneksi WebSocket ke backend KOMAR;
-6. reconnect ketika koneksi backend atau reader terputus;
-7. pengiriman `event_id` unik untuk setiap event;
-8. penerimaan command start/stop reader;
-9. debounce lokal bila reader mengirim UID berulang.
+### Cloudflare Quick Tunnel
 
-Parser tidak boleh menebak offset UID untuk protokol binary. Format frame dan
-parameter serial harus disesuaikan dengan manual reader yang digunakan.
+Jalankan tunnel API pada host Docker:
 
-## 3. Konfigurasi yang diperlukan
+```powershell
+cloudflared tunnel --url http://127.0.0.1:3000
+```
 
-Gateway hardware membutuhkan konfigurasi berikut:
+Gunakan URL WebSocket secure dari URL tunnel tersebut:
+
+```text
+wss://<api-tunnel>.trycloudflare.com/ws
+```
+
+Jangan gunakan URL tunnel FE port `3001` untuk gateway. Jangan gunakan `/api/ws`; path WebSocket adalah `/ws`.
+
+Quick Tunnel bersifat sementara. URL berubah ketika tunnel dibuat ulang, sehingga konfigurasi gateway harus diperbarui dan gateway harus direstart. Untuk production gunakan Named Tunnel/domain tetap dan HTTPS/WSS yang stabil.
+
+## Environment backend
 
 ```env
-BACKEND_WS_URL=ws://192.168.18.16:3000/ws
-RFID_GATEWAY_TOKEN=token_yang_sama_dengan_backend
+RFID_GATEWAY_TOKEN=secret-gateway-token
 RFID_READER_CODE=orangepi-reader-01
-READER_DEVICE=/dev/serial/by-id/usb-ReaderVendor_RFID_123-if00
-READER_BAUD_RATE=115200
-READER_DATA_BITS=8
-READER_STOP_BITS=1
-READER_PARITY=none
 ```
 
-Jika path stabil `/dev/serial/by-id` belum tersedia, gateway dapat memakai
-`/dev/ttyUSB0`, tetapi nomor `ttyUSB` dapat berubah setelah reboot atau USB
-reconnect. Path `/dev/serial/by-id` lebih disarankan.
+`RFID_GATEWAY_TOKEN` hanya untuk koneksi gateway. Token ini tidak boleh dimasukkan ke aplikasi mobile, log, atau repository.
 
-Pastikan user yang menjalankan gateway memiliki akses serial:
+## Handshake gateway
 
-```bash
-sudo usermod -aG dialout orangepi
-```
-
-Logout/login atau reboot Orange Pi setelah mengubah group.
-
-Untuk deployment HTTPS, gunakan `wss://` dan reverse proxy TLS.
-
-### 3.1 Konfigurasi backend API
-
-Backend KOMAR menggunakan konfigurasi berikut pada file `.env` server:
-
-```env
-# Port host Docker yang dipakai untuk mengekspos API.
-API_PORT=3000
-RFID_GATEWAY_TOKEN=ganti_dengan_token_acak_yang_panjang
-RFID_READER_CODE=orangepi-reader-01
-
-# Opsional untuk banyak gateway.
-# RFID_READER_CODES=orangepi-reader-01,orangepi-reader-02
-
-RFID_LOG_LEVEL=info
-LOG_HEALTH_REQUESTS=false
-```
-
-Jika gateway berjalan di luar Docker, gunakan IP LAN server. Jangan gunakan
-hostname Docker `api` dari Orange Pi:
-
-```text
-Benar: ws://192.168.18.16:3000/ws
-Salah: ws://api:3000/ws
-```
-
-`api:3000` hanya dapat digunakan oleh container lain dalam network Docker.
-Di dalam container, service API tetap listen pada port `3000`; `API_PORT` adalah
-port host yang dipetakan oleh Docker Compose.
-
-### 3.2 Konfigurasi frontend
-
-Frontend memakai REST API melalui path `/api` dan WebSocket backend. Secara
-default URL WebSocket dibentuk dari hostname browser dengan port `3000`.
-
-Jika host/port backend berbeda, set saat build web:
-
-```env
-NEXT_PUBLIC_RFID_WS_URL=ws://192.168.18.16:3000/ws
-NEXT_PUBLIC_RFID_READER_CODE=orangepi-reader-01
-```
-
-Frontend tidak mengirim token gateway. Token hanya digunakan oleh gateway
-hardware saat handshake dengan backend.
-
-## 4. REST API lifecycle scan
-
-Gateway hardware tidak perlu memanggil REST API. Frontend membuat dan
-menghentikan scan session, sedangkan backend mengirim command ke gateway melalui
-WebSocket.
-
-### Membuat scan session
-
-```http
-POST /api/po-session-items/{itemId}/rfid-scan-sessions
-Content-Type: application/json
-```
-
-```json
-{
-  "reader_code": "orangepi-reader-01",
-  "ttl_seconds": 600
-}
-```
-
-`ttl_seconds` default `600`, minimum `30`, maksimum `3600`.
-
-Response `201`:
-
-```json
-{
-  "success": true,
-  "data": {
-    "id": "scan-session-uuid",
-    "po_session_item_id": "item-uuid",
-    "reader_code": "orangepi-reader-01",
-    "status": "starting",
-    "expires_at": "2026-11-17T10:30:00.000Z"
-  }
-}
-```
-
-Status HTTP yang mungkin:
-
-| HTTP | Arti |
-|---:|---|
-| `201` | Scan session berhasil dibuat |
-| `400` | Request tidak valid |
-| `404` | Item tidak ditemukan |
-| `409` | Item/reader sedang dipakai atau session tidak aktif |
-| `503` | Gateway dengan `reader_code` belum terhubung |
-
-### Melihat detail scan session
-
-```http
-GET /api/rfid-scan-sessions/{scanSessionId}
-```
-
-### Melihat progress RFID
-
-```http
-GET /api/po-session-items/{itemId}/rfid-progress
-```
-
-Contoh response:
-
-```json
-{
-  "success": true,
-  "data": {
-    "po_session_item_id": "item-uuid",
-    "required_rfid_count": 10,
-    "assigned_rfid_count": 6,
-    "remaining_rfid_count": 4,
-    "status": "pending_tags"
-  }
-}
-```
-
-### Menghentikan scan session
-
-```http
-POST /api/rfid-scan-sessions/{scanSessionId}/stop
-```
-
-Backend mengubah session menjadi `stopped` dan mengirim `reader.stop` jika
-gateway sedang terhubung.
-
-### Endpoint scan manual/fallback
-
-Jika hardware belum tersedia, frontend tetap dapat menggunakan:
-
-```http
-POST /api/po-session-items/{itemId}/rfid-scans
-Content-Type: application/json
-```
-
-```json
-{
-  "rfid_tags": ["E2806894000040168D432183"]
-}
-```
-
-## 5. Lifecycle end-to-end
-
-```text
-Gateway connect dan handshake
-        ↓
-Admin klik Scan RFID
-        ↓
-FE POST membuat scan session
-        ↓
-Backend menyimpan session status starting
-        ↓
-Backend mengirim reader.start
-        ↓
-Gateway membuka USB Serial
-        ↓
-Gateway mengirim reader.ready
-        ↓
-Backend mengubah session menjadi active
-        ↓
-Reader membaca UID
-        ↓
-Gateway mengirim rfid.detected
-        ↓
-Backend validasi + transaksi assignment
-        ↓
-Backend mengirim rfid.ack ke gateway
-        ↓
-Backend mengirim scan.result ke dashboard
-        ↓
-Semua tag lengkap → reader.stop
-```
-
-## 6. Urutan proses scan
-
-```text
-Admin klik Scan RFID
-        ↓
-FE membuat scan session ke API
-        ↓
-API mengirim reader.start ke gateway Orange Pi
-        ↓
-Gateway membuka device USB Serial reader
-        ↓
-Reader membaca UID
-        ↓
-Gateway mengirim rfid.detected ke API
-        ↓
-API memvalidasi dan menyimpan assignment ke DB
-        ↓
-API mengirim scan.result ke dashboard
-        ↓
-Semua tag lengkap → API mengirim reader.stop
-```
-
-## 7. Protokol WebSocket
-
-### 7.1 Gateway → backend: handshake
+Gateway harus mengirim pesan `hello` sebagai pesan pertama:
 
 ```json
 {
   "type": "hello",
   "role": "gateway",
-  "reader_code": "orangepi-reader-01",
-  "token": "..."
+  "token": "secret-gateway-token",
+  "reader_code": "orangepi-reader-01"
 }
 ```
 
-Backend membalas:
+Response sukses:
 
 ```json
 {
@@ -301,496 +69,192 @@ Backend membalas:
 }
 ```
 
-### 7.2 Backend → gateway: mulai membaca
+Jika token atau reader code salah, backend mengirim `hello.rejected` lalu menutup koneksi.
 
-```json
-{
-  "type": "reader.start",
-  "scan_session_id": "uuid",
-  "item_id": "uuid",
-  "expires_at": "2026-11-17T10:30:00.000Z"
-}
-```
+## Status reader
 
-Gateway membuka koneksi reader dan mengirim:
+Setelah handshake, gateway dapat mengirim:
 
 ```json
 {
   "type": "reader.ready",
-  "status": "ready",
-  "scan_session_id": "uuid"
+  "reader_code": "orangepi-reader-01"
 }
 ```
 
-### 7.3 Gateway → backend: UID terbaca
-
-```json
-{
-  "type": "rfid.detected",
-  "event_id": "uuid-baru-untuk-setiap-event",
-  "scan_session_id": "uuid",
-  "uid": "E2806894000040168D432183",
-  "observed_at": "2026-11-17T10:00:00.000Z"
-}
-```
-
-`event_id` digunakan backend untuk mencegah event yang sama diproses dua kali.
-`uid` harus berupa string dan tidak boleh kosong.
-
-Backend mengirim acknowledgment ke gateway setelah assignment dan pencatatan
-event berhasil di-commit ke database:
-
-```json
-{
-  "type": "rfid.ack",
-  "event_id": "uuid-baru-untuk-setiap-event",
-  "scan_session_id": "uuid",
-  "reader_code": "orangepi-reader-01",
-  "uid": "E2806894000040168D432183",
-  "status": "stored",
-  "processed_at": "2026-11-17T10:00:01.000Z",
-  "pack_plan_id": "uuid",
-  "pack_number": 1,
-  "remaining_rfid_count": 4
-}
-```
-
-Nilai `status` acknowledgment:
-
-| Status | Arti |
-|---|---|
-| `stored` | UID berhasil di-assign dan disimpan. |
-| `duplicate` | Event/UID sudah pernah diproses; tidak membuat assignment baru. |
-| `rejected` | UID tidak dapat diproses. Lihat `code` dan `message`. |
-
-Kode yang umum diterima pada acknowledgment:
-
-```text
-event_id_replayed
-duplicate_read
-invalid_uid
-already_assigned
-no_remaining_pack
-scan_not_active
-scan_expired
-scan_session_not_found
-scan_rejected
-```
-
-Contoh UID ditolak:
-
-```json
-{
-  "type": "rfid.ack",
-  "event_id": "uuid",
-  "scan_session_id": "uuid",
-  "reader_code": "orangepi-reader-01",
-  "uid": "E280...",
-  "status": "rejected",
-  "code": "already_assigned",
-  "message": "RFID UID sudah digunakan.",
-  "processed_at": "2026-11-17T10:00:01.000Z"
-}
-```
-
-Gateway harus retry dengan `event_id` yang sama jika acknowledgment belum
-diterima. Backend menjamin event ID yang sama tidak membuat assignment kedua.
-
-### 7.4 Backend → gateway: berhenti membaca
-
-```json
-{
-  "type": "reader.stop",
-  "scan_session_id": "uuid"
-}
-```
-
-Gateway harus menghentikan pembacaan dan menutup device USB Serial reader untuk
-scan session tersebut.
-
-Command `reader.stop` bersifat idempotent. Gateway juga wajib menutup reader
-secara lokal ketika `expires_at` terlewati sebagai safety timeout, karena
-perintah stop tidak dapat dijamin sampai jika jaringan terputus.
-
-### 7.5 Status reader
-
-Gateway mengirim status dengan bentuk berikut:
+atau:
 
 ```json
 {
   "type": "reader.status",
   "reader_code": "orangepi-reader-01",
-  "scan_session_id": "uuid",
-  "status": "error",
-  "code": "SERIAL_OPEN_FAILED",
-  "message": "Device serial tidak dapat dibuka.",
-  "occurred_at": "2026-11-17T10:00:01.000Z"
+  "status": "ready"
 }
 ```
 
-Status yang diterima:
+Status yang didukung:
 
 ```text
 connecting, ready, reading, stopped, error, offline
 ```
 
-`scan_session_id` boleh `null` untuk status gateway umum. Status error tidak
-langsung membatalkan session; gateway boleh retry membuka serial sampai session
-berhenti atau expired.
+## Perintah dari backend
 
-Jika serial gagal dibuka, gateway disarankan memakai backoff:
-
-```text
-1s, 2s, 4s, 8s, 16s, 30s
-```
-
-## 8. Kontrak dashboard
-
-Dashboard membuka WebSocket yang sama dengan role `dashboard`:
+Saat Admin memulai RFID scan session, backend mengirim:
 
 ```json
 {
-  "type": "hello",
-  "role": "dashboard"
+  "type": "reader.start",
+  "scan_session_id": "SCAN_SESSION_UUID",
+  "item_id": "PO_SESSION_ITEM_UUID",
+  "expires_at": "2026-11-19T10:30:00.000Z"
 }
 ```
 
-Setelah API mengembalikan scan session, dashboard melakukan subscribe:
+Gateway mulai membaca tag dan menggunakan `scan_session_id` tersebut pada setiap event.
+
+Saat scan selesai, dibatalkan, atau expired, backend dapat mengirim:
 
 ```json
 {
-  "type": "subscribe",
+  "type": "reader.stop",
   "scan_session_id": "SCAN_SESSION_UUID"
 }
 ```
 
-Backend mengirim event berikut:
+## Event RFID dari gateway
 
-- `reader.ready` — gateway siap membaca;
-- `reader.status` — status gateway/reader berubah;
-- `scan.result` — UID berhasil atau ditolak oleh backend;
-- `scan.duplicate` — UID yang sama baru saja terbaca;
-- `scan.error` — session atau event bermasalah.
-
-### 8.1 Penolakan handshake
-
-Jika token salah atau `reader_code` tidak terdaftar, backend mengirim:
+Setiap UID yang terbaca dikirim sebagai event unik:
 
 ```json
 {
-  "type": "hello.rejected",
-  "code": "INVALID_TOKEN",
-  "message": "Gateway token tidak valid."
+  "type": "rfid.detected",
+  "reader_code": "orangepi-reader-01",
+  "scan_session_id": "SCAN_SESSION_UUID",
+  "event_id": "READER-EVENT-UUID",
+  "uid": "E2806894000040168D432183",
+  "observed_at": "2026-11-19T10:30:01.000Z"
 }
 ```
 
-Kemudian koneksi ditutup dengan WebSocket close code `1008`.
+`event_id` wajib unik dan stabil untuk retry event yang sama. Backend menggunakan `event_id` untuk mencegah assignment RFID ganda.
 
-## 9. Status dan kegagalan koneksi
+## Acknowledgement backend
 
-- Gateway terputus → status offline dikirim ke dashboard; session tetap dapat
-  dilanjutkan selama belum expired.
-- Gateway reconnect → backend mengirim ulang `reader.start` dengan
-  `scan_session_id` yang sama.
-- Session yang sudah expired → ditandai `expired` dan tidak dapat dilanjutkan.
-- Reader tidak dapat dijangkau → gateway mengirim `reader.status` dengan status
-  `error`.
-- Scan session melewati `expires_at` → backend menghentikan session.
-- UID duplikat → tidak membuat assignment baru.
-- UID sudah digunakan proses lain → backend mengirim error ke dashboard.
-- Semua RFID lengkap → item berubah menjadi `ready_to_print`.
+Pada session `po_assignment`, acknowledgement `stored` berarti UID berhasil
+diproses untuk assignment PO. Pada session `terminal_movement`, `stored` hanya
+berarti UID valid dan masuk daftar preview; submit inventory tetap dilakukan
+oleh web/mobile melalui endpoint REST.
 
-## 10. Checklist integrasi hardware
-
-- [ ] Reader terdeteksi sebagai `/dev/ttyUSB*` atau `/dev/ttyACM*`.
-- [ ] Path `/dev/serial/by-id` sudah diperiksa dan dipakai bila tersedia.
-- [ ] Baud rate, data bits, stop bits, dan parity sesuai manual reader.
-- [ ] User gateway memiliki akses group `dialout`.
-- [ ] Orange Pi dapat menjangkau `ws://<api-host>:3000/ws`.
-- [ ] `RFID_GATEWAY_TOKEN` sama di kedua sisi.
-- [ ] `RFID_READER_CODE` sama dengan konfigurasi backend.
-- [ ] Parser sesuai protokol vendor reader.
-- [ ] Setiap event memiliki `event_id` unik.
-- [ ] Gateway melakukan reconnect dengan backoff.
-- [ ] Gateway retry event menggunakan `event_id` yang sama sampai menerima ack.
-- [ ] Gateway menutup reader lokal saat `expires_at` terlewati.
-- [ ] Gateway tidak memiliki credential MySQL.
-- [ ] Port API tidak diekspos ke internet.
-
-## 11. Reliability dan keamanan
-
-- Backend menggunakan WebSocket ping/pong setiap 30 detik untuk mendeteksi
-  koneksi mati.
-- `event_id` wajib unique dan tidak boleh berubah saat retry.
-- `observed_at` dikirim dalam UTC ISO-8601; waktu server backend tetap menjadi
-  acuan expiry dan waktu penerimaan.
-- Untuk production gunakan `wss://`, bukan `ws://`.
-- Token gateway harus unik, panjang, disimpan di environment, dan tidak boleh
-  dicatat ke log atau dikirim ke chat.
-- `RFID_READER_CODE` harus unik. Untuk beberapa gateway, backend dapat memakai
-  daftar `RFID_READER_CODES` yang dipisahkan koma.
-
-## 12. Database dan sumber kebenaran
-
-Gateway tidak mengakses database. Backend menyimpan data melalui transaksi.
-
-### `rfid_scan_sessions`
-
-Menyimpan lifecycle sesi realtime:
-
-```text
-id
-po_session_item_id
-reader_code
-status
-started_at
-stopped_at
-expires_at
-last_event_at
-```
-
-### `rfid_scan_events`
-
-Menyimpan event UID dan hasil pemrosesannya:
-
-```text
-id
-rfid_scan_session_id
-event_id        UNIQUE
-rfid_number
-observed_at
-status
-error_code
-result          JSON
-```
-
-`event_id` digunakan untuk idempotensi retry. Assignment RFID tetap menggunakan
-tabel existing:
-
-```text
-rfid_tags
-po_pack_plans
-po_session_items
-```
-
-## 13. Retry, idempotensi, dan resume
-
-### Retry event UID
-
-Gateway dapat menyimpan outbox lokal dengan state:
-
-```text
-pending → sent → stored/duplicate/rejected
-```
-
-Jika koneksi terputus setelah event dikirim tetapi sebelum ACK diterima:
-
-1. gateway reconnect;
-2. gateway mengirim ulang payload yang sama;
-3. `event_id` tetap sama;
-4. backend tidak membuat assignment kedua;
-5. backend mengirim ACK final.
-
-Gateway tidak boleh membuat `event_id` baru untuk retry event yang sama.
-
-### Resume session
-
-Jika gateway disconnect sementara:
-
-- backend mengirim status `offline` ke dashboard;
-- session `starting`/`active` tetap valid selama belum expired;
-- gateway handshake ulang;
-- backend mengirim ulang `reader.start` dengan session ID yang sama;
-- gateway membuka ulang USB Serial dan mengirim `reader.ready`.
-
-Jika `expires_at` terlewati, session berubah menjadi `expired` dan event baru
-untuk session tersebut ditolak.
-
-### Backoff koneksi
-
-Gunakan exponential backoff:
-
-```text
-1s, 2s, 4s, 8s, 16s, 30s, 30s, ...
-```
-
-## 14. State machine
-
-### Scan session
-
-```text
-starting → active → completed
-    |         |
-    |         +→ stopped
-    +→ failed/expired
-```
-
-| Status | Arti |
-|---|---|
-| `starting` | Session dibuat, menunggu reader ready |
-| `active` | Reader siap membaca |
-| `completed` | Semua RFID item sudah terpasang |
-| `stopped` | User/backend menghentikan scan |
-| `failed` | Error fatal pemrosesan backend |
-| `expired` | Melewati `expires_at` |
-
-### Item PO
-
-```text
-pending_tags → ready_to_print → printed
-```
-
-### Pack plan
-
-```text
-pending_tag → tag_assigned → label_printed
-```
-
-## 15. Logging dan observability
-
-Log integrasi backend ditulis ke stdout container:
-
-```bash
-docker compose logs -f --tail=0 api
-```
-
-Contoh log:
-
-```text
-[KOMAR][INFO] gateway.connected
-[KOMAR][INFO] scan.started
-[KOMAR][INFO] gateway.command_sent
-[KOMAR][INFO] gateway.reader.ready
-[KOMAR][INFO] rfid.event_received
-[KOMAR][INFO] rfid.assigned
-[KOMAR][INFO] scan.completed
-```
-
-Untuk log lebih detail:
-
-```env
-RFID_LOG_LEVEL=debug
-```
-
-Log hardware berada di repository/service Orange Pi. Token dan credential
-database tidak boleh dicatat ke log.
-
-## 16. Keamanan production
-
-- Gunakan token gateway yang panjang dan acak.
-- Gunakan token berbeda untuk setiap gateway jika jumlah reader bertambah.
-- Jangan commit token ke repository.
-- Jangan mengirim credential MySQL ke Orange Pi.
-- Gunakan `wss://` pada production.
-- Batasi port API dengan firewall/VPN/reverse proxy.
-- Jangan mengandalkan CORS sebagai satu-satunya keamanan WebSocket.
-- Pastikan `reader_code` unik.
-
-## 17. Prosedur instalasi dan pengujian
-
-### Verifikasi USB Serial
-
-```bash
-lsusb
-dmesg | grep -E "ttyUSB|ttyACM"
-ls -l /dev/serial/by-id/
-```
-
-Pastikan user gateway dapat membaca device:
-
-```bash
-stat "$READER_DEVICE"
-```
-
-### Verifikasi network
-
-```bash
-ping 192.168.18.16
-nc -vz 192.168.18.16 3000
-```
-
-### Verifikasi backend
-
-```bash
-curl http://192.168.18.16:3000/health
-```
-
-Expected:
+UID berhasil disimpan:
 
 ```json
 {
-  "status": "OK",
-  "message": "Server is running"
+  "type": "rfid.ack",
+  "event_id": "READER-EVENT-UUID",
+  "scan_session_id": "SCAN_SESSION_UUID",
+  "reader_code": "orangepi-reader-01",
+  "uid": "E2806894000040168D432183",
+  "status": "stored",
+  "processed_at": "2026-11-19T10:30:01.200Z",
+  "remaining_rfid_count": 9
 }
 ```
 
-### Verifikasi handshake
+UID duplicate atau ditolak akan memiliki `status` `duplicate` atau `rejected`, beserta `code` dan `message` bila tersedia.
 
-Expected log backend:
+Gateway Orange Pi tetap hanya membaca UID dan mengirim `rfid.detected` seperti
+biasa. Keputusan UID boleh digunakan atau tidak ditampilkan pada modal
+**REALTIME RFID SCAN** di frontend. Backend menolak UID yang masih memiliki
+assignment aktif, lifecycle `placed`/`relocation`, atau duplikat pada PO/session.
+UID baru dapat dipakai setelah assignment dilepas, atau setelah lifecycle
+sebelumnya selesai sebagai `outbound`/`trash`.
+
+Pembacaan duplicate dari reader bukan error bisnis. Dashboard boleh menerima
+ack `duplicate`, tetapi modal **REALTIME RFID SCAN** harus mengabaikannya tanpa
+alert, tanpa riwayat baru, dan tanpa assignment tambahan. Alert frontend hanya
+untuk UID yang berhasil dipasangkan atau UID yang benar-benar ditolak karena
+lifecycle/status tidak valid.
+
+## Arti HTTP 503 pada start scan
+
+Endpoint berikut hanya dapat berhasil jika gateway sudah terhubung:
 
 ```text
-[KOMAR][INFO] gateway.connected
+POST /api/po-session-items/:itemId/rfid-scan-sessions
 ```
 
-Expected response gateway:
+Response `503` berarti backend tidak menemukan gateway dengan `reader_code` yang diminta. Periksa:
+
+1. Terminal `cloudflared` masih berjalan.
+2. Gateway memakai URL API tunnel, bukan URL FE tunnel.
+3. Gateway memakai `wss://` ketika melalui Cloudflare.
+4. Path gateway adalah `/ws`.
+5. `RFID_GATEWAY_TOKEN` sama dengan backend.
+6. `reader_code` sama dengan `RFID_READER_CODE`.
+7. Log API menampilkan `gateway.connected` dan tidak langsung `gateway.disconnected`.
+
+## Reconnect
+
+Gateway sebaiknya melakukan reconnect dengan backoff ketika koneksi putus. Setelah reconnect, gateway harus mengirim handshake `hello` lagi. Jika URL Quick Tunnel berubah, konfigurasi URL harus diperbarui sebelum reconnect.
+
+## Batas keamanan
+
+- REST placement saat ini belum memiliki login/JWT; hanya digunakan untuk development/testing.
+- Gateway WebSocket memakai token bersama dan WSS saat melewati internet.
+- Jangan menganggap Quick Tunnel sebagai kontrol akses production.
+- Jangan mencatat token di log atau mengirim token ke mobile.
+
+## Reader untuk outbound dan trash
+
+Outbound dan trash memakai reader Orange Pi yang sama seperti session PO. Backend
+membuat `scan_type=terminal_movement` dan mengirim `movement_type` (`outbound`
+atau `trash`) pada perintah `reader.start`.
 
 ```json
 {
-  "type": "hello.accepted",
-  "role": "gateway",
-  "reader_code": "orangepi-reader-01"
+  "type": "reader.start",
+  "scan_session_id": "SCAN_SESSION_UUID",
+  "scan_type": "terminal_movement",
+  "movement_type": "outbound",
+  "expires_at": "2026-11-26T10:30:00.000Z"
 }
 ```
 
-### Verifikasi scan end-to-end
+Gateway tidak perlu membuat perbedaan perilaku di antara outbound dan trash:
+keduanya tetap hanya membaca UID dan mengirim `rfid.detected`. UID yang terbaca
+langsung ditampilkan di web bersama detail produk jika backend mengenalinya.
+Pembacaan tersebut belum mengubah lokasi, status paket, stok, atau status RFID.
+Web memanggil endpoint preview dan hanya setelah operator mengonfirmasi submit
+backend membuat movement secara atomik.
 
-1. Buka dashboard.
-2. Buka session PO aktif.
-3. Klik **Scan RFID**.
-4. Pastikan gateway menerima `reader.start`.
-5. Pastikan gateway mengirim `reader.ready`.
-6. Dekatkan satu tag RFID.
-7. Pastikan backend menerima `rfid.detected`.
-8. Pastikan gateway menerima `rfid.ack` status `stored`.
-9. Pastikan dashboard menampilkan UID dan progress baru.
-10. Kirim ulang event yang sama dan pastikan tidak ada assignment kedua.
-11. Tutup scanner dan pastikan gateway menerima `reader.stop`.
+## Konfigurasi hardware team
 
-## 18. Troubleshooting
+Gunakan konfigurasi berikut pada Orange Pi, tanpa menyimpan konfigurasi ini di
+repository publik:
 
-| Gejala | Pemeriksaan |
-|---|---|
-| Gateway tidak mendapat `hello.accepted` | Cek token, `reader_code`, URL WS, dan log API |
-| `INVALID_TOKEN` | Token gateway dan backend tidak sama |
-| `UNKNOWN_READER` | `reader_code` tidak ada di allowlist backend |
-| Reader tidak terbuka | Cek device, group `dialout`, baud rate, dan permission |
-| Tidak ada UID | Cek parser frame dan konfigurasi serial vendor |
-| ACK tidak diterima | Cek koneksi WS, event ID, dan log `rfid.event_received` |
-| UID selalu duplicate | Periksa debounce dan retry `event_id` gateway |
-| Session expired | Pastikan reader ready sebelum `expires_at` |
-| Reconnect tidak resume | Pastikan gateway handshake ulang dan backend mengirim `reader.start` |
-| Dashboard tidak update | Cek WebSocket browser dan subscription scan session |
-| API log tidak update | Gunakan `docker compose logs -f api`, bukan hanya `web` |
+```json
+{
+  "api_ws_url": "wss://api.example.com/ws",
+  "reader_code": "orangepi-reader-02",
+  "gateway_token": "SECRET_FROM_BACKEND",
+  "reconnect": {
+    "enabled": true,
+    "initial_delay_ms": 1000,
+    "max_delay_ms": 30000
+  }
+}
+```
 
-## 19. Acceptance checklist
+Local LAN menggunakan `ws://<api-host>:3000/ws`. Jangan menggunakan port web
+`3001` atau path `/api/ws`. Token gateway hanya untuk handshake WebSocket dan
+tidak boleh dikirim ke browser.
 
-- [ ] Reader terdeteksi sebagai `/dev/ttyUSB*` atau `/dev/ttyACM*`.
-- [ ] Path `/dev/serial/by-id` dipakai jika tersedia.
-- [ ] Parameter serial sesuai manual reader.
-- [ ] User gateway memiliki group `dialout`.
-- [ ] Orange Pi dapat menjangkau API host pada port 3000.
-- [ ] Gateway berhasil handshake.
-- [ ] `reader_code` unik dan terdaftar.
-- [ ] `reader.start` diterima gateway.
-- [ ] `reader.ready` dikirim gateway.
-- [ ] `rfid.detected` memiliki `event_id` unik.
-- [ ] UID berhasil masuk database melalui backend.
-- [ ] `rfid.ack` status `stored` diterima gateway.
-- [ ] Retry memakai `event_id` yang sama.
-- [ ] Duplicate event tidak membuat assignment kedua.
-- [ ] `reader.status` error tampil di dashboard/log.
-- [ ] Reconnect sebelum expiry melakukan resume.
-- [ ] Expiry menutup reader secara lokal.
-- [ ] `reader.stop` menutup USB Serial.
-- [ ] `wss://` digunakan pada production.
-- [ ] Token tidak tercetak di log.
+Checklist integrasi:
+
+1. Kirim `hello` sebagai pesan pertama setelah koneksi.
+2. Tunggu `hello.accepted` sebelum mengirim status reader.
+3. Gunakan `scan_session_id` dari perintah `reader.start` pada setiap event.
+4. Gunakan `event_id` yang unik dan stabil saat retry event yang sama.
+5. Anggap event berhasil hanya setelah menerima `rfid.ack`.
+6. Reconnect dengan backoff dan kirim handshake ulang setelah koneksi pulih.
