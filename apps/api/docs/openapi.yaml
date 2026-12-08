@@ -4,6 +4,8 @@ info:
   version: 1.0.0
   description: API internal untuk katalog produk, persiapan session PO, assignment tag RFID, inventory placement, outbound/trash, reader scan realtime, dan job label gudang.
 servers:
+  - url: https://rfid-inventory.getsensync.com
+    description: Production
   - url: http://localhost:3000
     description: Local development
   - url: https://{apiTunnel}.trycloudflare.com

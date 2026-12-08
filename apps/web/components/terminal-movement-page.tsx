@@ -26,7 +26,10 @@ function websocketUrl() {
   if (process.env.NEXT_PUBLIC_RFID_WS_URL) return process.env.NEXT_PUBLIC_RFID_WS_URL;
   if (typeof window === "undefined") return "ws://localhost:3000/ws";
   const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${protocol}//${window.location.hostname}:3000/ws`;
+  // Dev: web runs on :3001 while the API/WS listens on :3000. Production: the
+  // reverse proxy serves web, API, and WS from the same origin, so no port.
+  const host = window.location.port === "3001" ? `${window.location.hostname}:3000` : window.location.host;
+  return `${protocol}//${host}/ws`;
 }
 
 function movementLabel(movementType: TerminalMovementType) {

@@ -105,6 +105,29 @@ Mobile React Native berada di repo terpisah dan menggunakan API repo ini.
 - [Flow hardware outbound/trash](docs/hardware/outbound-trash-hardware-integration.md)
 - [Panduan API outbound/trash](docs/api/outbound-trash-api-guide.md)
 
+## Deploy production
+
+Domain produksi: `https://rfid-inventory.getsensync.com` dengan Apache + certbot
+di host VPS dan MySQL di container Docker yang sama.
+
+```bash
+cp deploy/.env.production.example .env
+# isi password, token gateway, dan konfigurasi domain
+docker compose up -d --build
+```
+
+Panduan lengkap (DNS, vhost Apache, HTTPS, mobile, Orange Pi, backup):
+[Deploy VPS + Apache](docs/deployment/vps-apache.md).
+
+Konfigurasi produksi yang penting:
+
+- `API_BIND=127.0.0.1` dan `WEB_BIND=127.0.0.1`; akses publik lewat Apache.
+- Development memakai `API_BIND=0.0.0.0` agar handheld di LAN bisa mengakses API.
+- `CORS_ORIGINS=https://rfid-inventory.getsensync.com`.
+- `NEXT_PUBLIC_RFID_WS_URL=wss://rfid-inventory.getsensync.com/ws` (build-time).
+- `RFID_GATEWAY_TOKEN` kuat dan sama dengan gateway Orange Pi.
+- Jangan pernah `docker compose down -v` di production.
+
 ## Git
 
 Repository ini mempertahankan riwayat backend lama. Remote `legacy-backend` hanya merupakan referensi historis dan **bukan** target push monorepo. Tambahkan remote monorepo baru sebelum melakukan push pertama.

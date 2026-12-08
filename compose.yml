@@ -13,6 +13,11 @@ services:
     volumes:
       - mysql_data:/var/lib/mysql
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     healthcheck:
       test:
         [
@@ -39,6 +44,11 @@ services:
       mysql:
         condition: service_healthy
     restart: "no"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   api:
     build:
@@ -63,8 +73,15 @@ services:
       migrate:
         condition: service_completed_successfully
     ports:
-      - "${API_PORT:-3000}:3000"
+      # Default hanya localhost (production). Set API_BIND=0.0.0.0 saat
+      # development agar handheld di LAN bisa mengakses API.
+      - "${API_BIND:-127.0.0.1}:${API_PORT:-3000}:3000"
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     healthcheck:
       test:
         [
@@ -83,7 +100,7 @@ services:
       context: ./apps/web
       args:
         INTERNAL_API_BASE_URL: http://api:3000
-        NEXT_PUBLIC_RFID_WS_URL: ${NEXT_PUBLIC_RFID_WS_URL:-ws://localhost:3000/ws}
+        NEXT_PUBLIC_RFID_WS_URL: ${NEXT_PUBLIC_RFID_WS_URL:-}
         NEXT_PUBLIC_RFID_PO_READER_CODE: ${NEXT_PUBLIC_RFID_PO_READER_CODE:-orangepi-reader-01}
         NEXT_PUBLIC_RFID_TERMINAL_READER_CODE: ${NEXT_PUBLIC_RFID_TERMINAL_READER_CODE:-orangepi-reader-02}
     environment:
@@ -94,8 +111,15 @@ services:
       api:
         condition: service_healthy
     ports:
-      - "${WEB_PORT:-3001}:3001"
+      # Default hanya localhost (production). Set WEB_BIND=0.0.0.0 saat
+      # development jika dashboard perlu diakses dari perangkat lain.
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-3001}:3001"
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     healthcheck:
       test:
         [

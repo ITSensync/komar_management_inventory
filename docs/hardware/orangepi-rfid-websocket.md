@@ -19,6 +19,15 @@ RFID reader USB Serial
 ws://192.168.18.16:3000/ws
 ```
 
+### Production
+
+```text
+wss://rfid-inventory.getsensync.com/ws
+```
+
+Gunakan `wss://` (bukan `ws://`) dan pastikan `RFID_GATEWAY_TOKEN` sama dengan
+nilai di `.env` server. Reverse proxy Apache meneruskan `/ws` ke container API.
+
 ### Cloudflare Quick Tunnel
 
 Jalankan tunnel API pada host Docker:

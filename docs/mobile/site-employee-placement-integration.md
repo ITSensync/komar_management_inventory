@@ -35,6 +35,19 @@ API_BASE_URL=http://192.168.18.16:3000
 API_BASE_URL=https://<api-tunnel>.trycloudflare.com
 ```
 
+### Base URL production
+
+Production memakai domain tetap melalui HTTPS:
+
+```env
+API_BASE_URL=https://rfid-inventory.getsensync.com
+```
+
+- Tanpa port `:3000` dan tanpa trailing slash.
+- Semua path di kontrak ini sudah memakai prefix `/api`.
+- Native app tidak terkena CORS.
+- Jangan menaruh `RFID_GATEWAY_TOKEN` di aplikasi mobile.
+
 Jangan gunakan `http://api:3000` dari mobile karena hostname tersebut hanya tersedia di dalam network Docker. Jangan gunakan `localhost` dari handheld fisik karena `localhost` menunjuk ke device itu sendiri.
 
 Prasyarat koneksi handheld:
