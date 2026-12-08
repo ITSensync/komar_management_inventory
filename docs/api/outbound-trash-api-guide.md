@@ -35,6 +35,43 @@ Submit menerima payload yang sama ditambah `client_request_id`. Gunakan ID yang
 sama ketika melakukan retry request yang sama. Jangan menggunakan ID tersebut
 untuk daftar UID atau jenis movement yang berbeda.
 
-Submit hanya menerima paket dengan `placement_status=placed`. Setelah berhasil,
-status paket menjadi `outbound`/`trash`, lokasi aktif menjadi null, dan RFID
-menjadi `available` untuk lifecycle berikutnya.
+Submit hanya menerima paket dengan `placement_status=placed` yang sudah lolos
+gate Admin. Selain status rak, backend memakai `adminReadiness(plan, tag)` yang
+mensyaratkan:
+
+- RFID ter-assign ke pack plan (`assigned`);
+- label pack plan sudah tercetak (`labels_printed`);
+- item PO sudah `printed` (`item_printed`);
+- session PO sudah `completed` (`session_completed`).
+
+Jika salah satu belum terpenuhi, preview/submit mengembalikan `409` dengan
+`error_code: RFID_ADMIN_NOT_READY`, `missing_steps`, dan `admin_readiness`.
+Selesaikan alur label → scan RFID → complete session di Admin terlebih dahulu.
+
+Contoh respons penolakan:
+
+```json
+{
+  "success": false,
+  "message": "RFID belum siap: session PO belum diselesaikan. Selesaikan alur Admin terlebih dahulu.",
+  "errors": [
+    {
+      "rfid_number": "E2806894000040168D432183",
+      "code": "RFID_ADMIN_NOT_READY",
+      "error_code": "RFID_ADMIN_NOT_READY",
+      "missing_steps": ["session_not_completed"],
+      "admin_readiness": {
+        "eligible": false,
+        "assigned": true,
+        "labels_printed": true,
+        "item_printed": true,
+        "session_completed": false,
+        "missing_steps": ["session_not_completed"]
+      }
+    }
+  ]
+}
+```
+
+Setelah berhasil, status paket menjadi `outbound`/`trash`, lokasi aktif menjadi
+null, dan RFID menjadi `available` untuk lifecycle berikutnya.

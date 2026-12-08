@@ -57,7 +57,9 @@ const PoSessionItem = sequelize.define('PoSessionItem', {
   expires_on: DataTypes.DATEONLY,
   required_rfid_count: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false, validate: { min: 1 } },
   notes: DataTypes.TEXT,
-  status: { type: DataTypes.ENUM('pending_tags', 'ready_to_print', 'printed', 'cancelled'), allowNull: false, defaultValue: 'pending_tags' },
+  // `labels_printed` is the intermediate state for the labels-first flow:
+  // every label exists, but at least one RFID has not been scanned yet.
+  status: { type: DataTypes.ENUM('pending_tags', 'labels_printed', 'ready_to_print', 'printed', 'cancelled'), allowNull: false, defaultValue: 'pending_tags' },
 }, options('po_session_items', [{ fields: ['po_session_id', 'status'] }, { fields: ['product_id'] }]));
 
 const PoPackPlan = sequelize.define('PoPackPlan', {
@@ -68,6 +70,9 @@ const PoPackPlan = sequelize.define('PoPackPlan', {
   rfid_tag_id: { type: DataTypes.INTEGER, unique: true },
   label_code: { type: DataTypes.STRING(100), allowNull: false, unique: true },
   status: { type: DataTypes.ENUM('pending_tag', 'tag_assigned', 'label_printed', 'cancelled'), allowNull: false, defaultValue: 'pending_tag' },
+  // Labels are generic (no RFID UID), so they may be printed before the tag is
+  // scanned. This timestamp is the source of truth for the label lifecycle.
+  label_printed_at: { type: DataTypes.DATE, allowNull: true },
   // Admin PO/label lifecycle remains in `status`. Placement is a separate
   // lifecycle so adding warehouse operations does not break the existing flow.
   placement_status: { type: DataTypes.ENUM('unplaced', 'placed', 'outbound', 'trash'), allowNull: false, defaultValue: 'unplaced' },
@@ -120,8 +125,15 @@ const LabelPrintItem = sequelize.define('LabelPrintItem', {
   label_print_job_id: { type: DataTypes.UUID, allowNull: false },
   po_pack_plan_id: { type: DataTypes.UUID, allowNull: false },
   print_version: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false, validate: { min: 1 } },
+  // Persisted print order. The physical label stack must stay stable across
+  // reloads, so it cannot rely on `createdAt` (bulk inserts share a timestamp).
+  sort_order: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
   label_snapshot: { type: DataTypes.JSON, allowNull: false },
-}, options('label_print_items', [{ unique: true, fields: ['label_print_job_id', 'po_pack_plan_id'] }, { fields: ['po_pack_plan_id'] }]));
+}, options('label_print_items', [
+  { unique: true, fields: ['label_print_job_id', 'po_pack_plan_id'] },
+  { fields: ['po_pack_plan_id'] },
+  { fields: ['label_print_job_id', 'sort_order'] },
+]));
 
 // RFID tags retain the existing integer primary key for hardware/API compatibility.
 const RfidTag = sequelize.define('RfidTag', {

@@ -1,6 +1,13 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { calculateRepackPlan, normalizePoSession, normalizePoSessionItem } = require('../utils/poSessions');
+const {
+  calculateRepackPlan,
+  deriveItemStatus,
+  normalizePoSession,
+  normalizePoSessionItem,
+  packPlanIsComplete,
+  summarizePackPlans,
+} = require('../utils/poSessions');
 
 test('normalizes a PO session number and optional session fields', () => {
   const result = normalizePoSession({
@@ -57,6 +64,49 @@ test('rejects min_outbound_units on PO item because it comes from the product ca
 
   assert.equal(result.errors[0].field, 'min_outbound_units');
   assert.match(result.errors[0].message, /not allowed/i);
+});
+
+test('derives item status from labels-first and legacy pack plan states', () => {
+  const labelsPrinted = [
+    { status: 'pending_tag', rfid_tag_id: null, label_printed_at: '2026-01-01' },
+    { status: 'pending_tag', rfid_tag_id: null, label_printed_at: '2026-01-01' },
+  ];
+  assert.equal(deriveItemStatus({ itemStatus: 'pending_tags', plans: labelsPrinted }), 'labels_printed');
+
+  const partiallyScanned = [
+    { status: 'label_printed', rfid_tag_id: 1, label_printed_at: '2026-01-01' },
+    { status: 'pending_tag', rfid_tag_id: null, label_printed_at: '2026-01-01' },
+  ];
+  assert.equal(deriveItemStatus({ itemStatus: 'labels_printed', plans: partiallyScanned }), 'labels_printed');
+
+  const complete = [
+    { status: 'label_printed', rfid_tag_id: 1, label_printed_at: '2026-01-01' },
+    { status: 'label_printed', rfid_tag_id: 2, label_printed_at: '2026-01-01' },
+  ];
+  assert.equal(deriveItemStatus({ itemStatus: 'labels_printed', plans: complete }), 'printed');
+
+  const legacyScanFirst = [
+    { status: 'tag_assigned', rfid_tag_id: 1, label_printed_at: null },
+    { status: 'tag_assigned', rfid_tag_id: 2, label_printed_at: null },
+  ];
+  assert.equal(deriveItemStatus({ itemStatus: 'pending_tags', plans: legacyScanFirst }), 'ready_to_print');
+});
+
+test('summarizes pack plans and treats cancelled plans as inactive', () => {
+  const plans = [
+    { status: 'label_printed', rfid_tag_id: 1, label_printed_at: '2026-01-01' },
+    { status: 'pending_tag', rfid_tag_id: null, label_printed_at: '2026-01-01' },
+    { status: 'cancelled', rfid_tag_id: null, label_printed_at: null },
+  ];
+  assert.deepEqual(summarizePackPlans(plans), {
+    total: 2,
+    labeled: 2,
+    assigned: 1,
+    all_labeled: true,
+    all_assigned: false,
+  });
+  assert.equal(packPlanIsComplete(plans[0]), true);
+  assert.equal(packPlanIsComplete(plans[1]), false);
 });
 
 test('rejects duplicate RFID values in one assignment request before persistence', () => {

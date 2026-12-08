@@ -10,6 +10,7 @@ router.patch('/po-sessions/:id', controller.updateSession);
 router.post('/po-sessions/:id/cancel', controller.cancelSession);
 router.post('/po-sessions/:id/complete', controller.completeSession);
 router.post('/po-sessions/:id/items', controller.addItem);
+router.post('/po-sessions/:id/print-jobs', controller.createSessionPrintJob);
 
 router.patch('/po-session-items/:id', controller.updateItem);
 router.delete('/po-session-items/:id', controller.deleteItem);

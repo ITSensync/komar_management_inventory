@@ -271,12 +271,13 @@ paths:
       - $ref: '#/components/parameters/PoSessionId'
     post:
       tags: [PO Sessions]
-      summary: Explicitly close an active PO session after every item label has been printed
+      summary: Explicitly close an active PO session after every label is printed and every RFID is assigned
+      description: The backend validates each pack plan explicitly. Completion is rejected while any pack plan is missing label_printed_at, rfid_tag_id, the label_printed status, or while an item is not printed. Downstream placement, relocation, opname, outbound, and trash require this completed session.
       responses:
         '200':
           description: PO session completed
         '409':
-          description: One or more items still need RFID assignment or printed labels
+          description: One or more items still need printed labels, RFID assignment, or item completion
   /api/po-sessions/{id}/items:
     parameters:
       - $ref: '#/components/parameters/PoSessionId'
@@ -293,13 +294,30 @@ paths:
       responses:
         '201':
           description: Item and pack plans created
+  /api/po-sessions/{id}/print-jobs:
+    parameters:
+      - $ref: '#/components/parameters/PoSessionId'
+    post:
+      tags: [Label Printing]
+      summary: Generate one batch label job for every unprinted pack plan in a PO session
+      description: Returns a single print job covering all pack plans whose label has not been printed yet. Labels are generic (product name, session, repack contents, expiry) and do not include the RFID UID, pack number, or label code. Plans are ordered by item creation order and then pack sequence, so the admin can print the whole batch once, paste the labels onto RFID tags, and scan each item. Items added after a batch are included in the next batch. Older generated item jobs in the same session are cancelled to avoid duplicate label printing.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PrintFormatInput'
+      responses:
+        '201':
+          description: Session-wide batch print job created
+        '409':
+          description: Session is not active or every label in the session has already been printed
   /api/po-session-items/{id}:
     parameters:
       - $ref: '#/components/parameters/PoSessionItemId'
     patch:
       tags: [PO Sessions]
-      summary: Replace an item before any RFID has been assigned
-      description: The full item payload is required. Existing empty pack plans are recalculated.
+      summary: Replace an item before any RFID is assigned or label is printed
+      description: The full item payload is required. Existing empty pack plans are recalculated. Rejected once the item has an RFID assignment or a printed label.
       requestBody:
         required: true
         content:
@@ -310,22 +328,22 @@ paths:
         '200':
           description: Item and empty pack plans updated
         '409':
-          description: Item already has RFID assignments or its session is not active
+          description: Item already has RFID assignments or printed labels, or its session is not active
     delete:
       tags: [PO Sessions]
-      summary: Delete an item before any RFID has been assigned
+      summary: Delete an item before any RFID is assigned or label is printed
       responses:
         '200':
           description: Item deleted
         '409':
-          description: Item already has RFID assignments or its session is not active
+          description: Item already has RFID assignments or printed labels, or its session is not active
   /api/po-session-items/{id}/rfid-scans:
     parameters:
       - $ref: '#/components/parameters/PoSessionItemId'
     post:
       tags: [PO Sessions]
       summary: Register scanned UID and atomically assign it to the next empty pack plan
-      description: An unknown UID scanned from the Admin realtime PO flow is registered and assigned atomically. A UID cannot be duplicated within one request, PO item, or active PO session, and cannot be reused while its current lifecycle is placed/relocation or assigned to another PO. A registered RFID can be assigned again only after an explicit release or after its previous pack reaches outbound or trash and the terminal action releases the tag for reuse.
+      description: The labels-first flow requires this item's labels to be printed before the first RFID scan. In-flight legacy items that already have at least one assigned RFID may continue scanning without that gate. When the label already exists, the pack plan moves directly to label_printed; otherwise the legacy tag_assigned state is used. An unknown UID scanned from the Admin realtime PO flow is registered and assigned atomically. A UID cannot be duplicated within one request, PO item, or active PO session, and cannot be reused while its current lifecycle is placed/relocation or assigned to another PO. A registered RFID can be assigned again only after an explicit release or after its previous pack reaches outbound or trash and the terminal action releases the tag for reuse.
       requestBody:
         required: true
         content:
@@ -336,7 +354,7 @@ paths:
         '201':
           description: One or more UID assignments created
         '409':
-          description: UID unavailable, duplicated, still placed/assigned, inconsistent, or all plans are filled
+          description: Labels not printed yet, UID unavailable, duplicated, still placed/assigned, inconsistent, or all plans are filled
           content:
             application/json:
               schema:
@@ -367,7 +385,7 @@ paths:
         '200':
           description: Existing active scan session for the same item and reader was resumed
         '409':
-          description: Item already has an active scan session on another connected reader
+          description: Labels are not printed yet, item does not need RFID, or item already has an active scan session on another connected reader
         '503':
           description: Reader gateway is not connected
   /api/rfid-scan-sessions/{id}:
@@ -431,7 +449,8 @@ paths:
       - $ref: '#/components/parameters/PoSessionItemId'
     post:
       tags: [Label Printing]
-      summary: Generate labels for every RFID pack plan of an item
+      summary: Generate an item-level label job for any remaining unprinted pack plans
+      description: Kept for legacy and troubleshooting flows. The preferred flow is the session-wide batch endpoint. RFID assignments are no longer required before printing, because labels are generic.
       requestBody:
         content:
           application/json:
@@ -443,22 +462,26 @@ paths:
         '200':
           description: Existing generated or printed initial print job reused; response includes reused=true
         '409':
-          description: Required RFID assignments are incomplete
+          description: Session is not active, the item has no pack plans, or every label is already printed
   /api/po-pack-plans/{id}/rfid:
     parameters:
       - $ref: '#/components/parameters/PoPackPlanId'
     delete:
       tags: [PO Sessions]
-      summary: Release an RFID assignment before the label is printed
+      summary: Release an RFID assignment while the PO session is still active
+      description: Release clears the RFID assignment so the tag becomes available again. Printed labels are generic and stay attached to the pack plan, so label_printed_at is preserved and the item status is re-derived from the remaining pack plans.
       responses:
         '200':
           description: RFID released
+        '409':
+          description: The PO session is no longer active
   /api/po-pack-plans/{id}/reprint:
     parameters:
       - $ref: '#/components/parameters/PoPackPlanId'
     post:
       tags: [Label Printing]
       summary: Generate a versioned reprint job for one pack plan
+      description: The pack plan must already have a printed label. RFID assignment is not required for a reprint because labels are generic.
       requestBody:
         content:
           application/json:
@@ -467,12 +490,15 @@ paths:
       responses:
         '201':
           description: Reprint job created
+        '409':
+          description: The label has not been printed yet
   /api/print-jobs/{id}:
     parameters:
       - $ref: '#/components/parameters/PrintJobId'
     get:
       tags: [Label Printing]
       summary: Get label data for frontend rendering or a print bridge
+      description: Items are returned in the persisted `sort_order` (product/SKU, then pack number) so the physical label stack is stable across reloads.
       responses:
         '200':
           description: Print job and label snapshots
@@ -482,9 +508,10 @@ paths:
     post:
       tags: [Label Printing]
       summary: Mark a completed printer job as printed
+      description: Sets label_printed_at on every pack plan in the job. A pack plan that already has an RFID moves to label_printed; an untagged pack stays pending until its RFID is scanned. The item status is then re-derived, moving to labels_printed or printed when all labels exist.
       responses:
         '200':
-          description: Print job and pack plans updated
+          description: Print job, pack plans, and item statuses updated
   /api/racks:
     get:
       tags: [Racks]
@@ -1501,14 +1528,29 @@ components:
           nullable: true
         admin_readiness:
           type: object
-          description: Present when Admin has not completed all placement prerequisites.
+          description: Present on any scanned RFID that cannot proceed. It lists each Admin prerequisite and the exact steps still missing.
           properties:
+            eligible:
+              type: boolean
+              description: True only when every Admin prerequisite is satisfied.
             assigned:
               type: boolean
-            label_printed:
+              description: The RFID is assigned to this pack plan.
+            labels_printed:
               type: boolean
+              description: The pack plan has label_printed_at or is already in label_printed status.
+            item_printed:
+              type: boolean
+              description: The PO session item status is printed.
             session_completed:
               type: boolean
+              description: The PO session status is completed.
+            missing_steps:
+              type: array
+              description: Granular list of steps that still block the downstream action.
+              items:
+                type: string
+                enum: [rfid_not_assigned, labels_not_printed, item_not_printed, session_not_completed]
     RelocationPreviewResponse:
       type: object
       required: [success, data]
@@ -1716,7 +1758,20 @@ components:
           type: string
         code:
           type: string
+        error_code:
+          type: string
+          example: RFID_ADMIN_NOT_READY
         rfid_number:
           type: string
+        missing_steps:
+          type: array
+          description: Granular Admin steps that still block the action.
+          items:
+            type: string
+            enum: [rfid_not_assigned, labels_not_printed, item_not_printed, session_not_completed, no_pack_plans, pack_plan_not_ready]
+        admin_readiness:
+          type: object
+          description: Per-UID Admin readiness snapshot, including eligible and missing_steps.
+          additionalProperties: true
         message:
           type: string

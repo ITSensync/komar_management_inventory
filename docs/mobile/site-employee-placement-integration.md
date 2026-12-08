@@ -332,37 +332,51 @@ Mobile wajib memanggil preview setelah tombol **Validasi RFID** ditekan. Sebelum
 ### Syarat RFID siap dari Admin
 
 Status `tag_assigned` saja belum membuat RFID eligible untuk placement. Backend
-hanya mengizinkan placement jika seluruh syarat berikut terpenuhi:
+hanya mengizinkan placement, relocation, opname, outbound, dan trash jika seluruh
+syarat berikut terpenuhi:
 
-1. RFID sudah terhubung ke pack plan;
-2. status pack plan sudah `label_printed`;
-3. item RFID sudah berstatus `printed`;
-4. PO session sudah berstatus `completed`.
+1. RFID sudah terhubung ke pack plan (`assigned`);
+2. label pack plan sudah tercetak, ditandai `label_printed_at` (`labels_printed`);
+3. item RFID sudah berstatus `printed` (`item_printed`);
+4. PO session sudah berstatus `completed` (`session_completed`).
 
-Jika RFID belum di-print atau session belum diselesaikan, preview mengembalikan
-`eligible: false` dengan `error_code: RFID_ADMIN_NOT_READY`. Pesan mobile yang
-ditampilkan:
+Jika salah satu belum terpenuhi, preview mengembalikan `eligible: false` dengan
+`error_code: RFID_ADMIN_NOT_READY`. Pesan mobile yang ditampilkan:
 
-> RFID belum didaftarkan Admin. Pastikan RFID sudah di-assign ke pack plan, label
-> sudah dicetak, dan session PO sudah diselesaikan.
+> RFID belum siap: label item belum dicetak, item PO belum selesai, session PO
+> belum diselesaikan. Selesaikan alur Admin terlebih dahulu.
 
-Response dapat menyertakan rincian berikut untuk kebutuhan debugging atau
-indikator di UI:
+Pesan detail dibangun backend dari `missing_steps`, jadi mobile cukup
+menampilkan `message` dari server. Response juga menyertakan rincian berikut
+untuk debugging atau indikator UI:
 
 ```json
 {
   "error_code": "RFID_ADMIN_NOT_READY",
+  "missing_steps": ["labels_not_printed"],
   "admin_readiness": {
+    "eligible": false,
     "assigned": true,
-    "label_printed": false,
-    "session_completed": false
+    "labels_printed": false,
+    "item_printed": true,
+    "session_completed": true,
+    "missing_steps": ["labels_not_printed"]
   }
 }
 ```
 
+Nilai yang mungkin pada `missing_steps`:
+
+| `missing_steps` | Arti |
+|---|---|
+| `rfid_not_assigned` | RFID belum di-assign ke pack plan. |
+| `labels_not_printed` | Label pack plan belum dicetak. |
+| `item_not_printed` | Item PO belum berstatus `printed`. |
+| `session_not_completed` | Session PO belum `completed`. |
+
 Validasi yang sama dilakukan ulang pada submit final. Jadi RFID tidak dapat
 melewati aturan hanya karena preview dilakukan sebelum Admin menyelesaikan
-print atau session.
+print, scan, atau session.
 
 ### 3. Relocation preview
 
@@ -564,7 +578,10 @@ Content-Type: application/json
 }
 ```
 
-Action hanya menerima RFID yang sedang `placed`. Setelah berhasil, backend:
+Action hanya menerima RFID yang sedang `placed` **dan** sudah lolos gate Admin
+(`assigned`, `labels_printed`, `item_printed`, `session_completed`). RFID yang
+belum lengkap ditolak `RFID_ADMIN_NOT_READY` beserta `missing_steps`, sama seperti
+placement dan relocation. Setelah berhasil, backend:
 
 - mengubah `placement_status` menjadi `outbound` atau `trash`;
 - menghapus rak aktif dari pack lama;
@@ -601,6 +618,10 @@ Request:
 tidak dikirim, backend membuat nomor `OPN-...` dan menyimpan `session_date`
 berdasarkan waktu server. Pembuatan sesi sekaligus mengambil snapshot seluruh
 RFID eligible yang sedang `placed`.
+
+Jika tidak ada satu pun RFID yang lolos gate Admin, backend menolak dengan `409`
+`RFID_ADMIN_NOT_READY` dan tidak membuat session kosong. Selesaikan label, scan
+RFID, dan `complete` session PO terlebih dahulu.
 
 #### 6.2 Daftar dan detail sesi
 

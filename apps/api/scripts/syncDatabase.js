@@ -1,4 +1,4 @@
-const { sequelize, RfidTag, InventoryMovement, RfidLifecycleEvent } = require('../models');
+const { sequelize, RfidTag, InventoryMovement, RfidLifecycleEvent, LabelPrintItem } = require('../models');
 const { DataTypes } = require('sequelize');
 
 const alter = process.argv.includes('--alter');
@@ -7,7 +7,11 @@ async function syncDatabase() {
   try {
     await sequelize.authenticate();
     if (alter) await migratePoSessionStatuses();
+    // Add `label_print_items.sort_order` before sync/index creation so an
+    // existing installation can create the new model index safely.
+    await migrateLabelPrintItemOrderSchema();
     await sequelize.sync({ alter });
+    await migratePoLabelFlowSchema();
     await migrateRfidScanSessionSchema();
     await migratePlacementSchema();
     await migrateRfidLifecycleHistory();
@@ -72,6 +76,134 @@ async function migrateRfidLifecycleHistory() {
         });
         cycle += 1;
       }
+    }
+  }
+}
+
+async function migratePoLabelFlowSchema() {
+  // Labels are now printed before RFID scanning, so the pack plan needs its own
+  // label timestamp and the item needs an intermediate `labels_printed` status.
+  // Keep this idempotent because `npm run db:sync` runs on every deployment and
+  // `sequelize.sync({ alter: false })` does not add columns or enum values.
+  const queryInterface = sequelize.getQueryInterface();
+  let columns;
+  try {
+    columns = await queryInterface.describeTable('po_pack_plans');
+  } catch (error) {
+    if (error.original && error.original.code === 'ER_NO_SUCH_TABLE') return;
+    throw error;
+  }
+
+  if (!columns.label_printed_at) {
+    await queryInterface.addColumn('po_pack_plans', 'label_printed_at', {
+      type: DataTypes.DATE,
+      allowNull: true,
+    });
+  }
+
+  const indexes = await queryInterface.showIndex('po_pack_plans');
+  if (!indexes.some((index) => index.name === 'po_pack_plans_label_printed_at_idx')) {
+    await queryInterface.addIndex('po_pack_plans', ['label_printed_at'], { name: 'po_pack_plans_label_printed_at_idx' });
+  }
+
+  try {
+    await sequelize.query(`
+      ALTER TABLE po_session_items
+      MODIFY COLUMN status ENUM('pending_tags', 'labels_printed', 'ready_to_print', 'printed', 'cancelled')
+      NOT NULL DEFAULT 'pending_tags'
+    `);
+  } catch (error) {
+    if (error.original && error.original.code === 'ER_NO_SUCH_TABLE') return;
+    throw error;
+  }
+
+  // Backfill the new timestamp from the legacy pack status. The extra fallbacks
+  // make this safe for rows whose timestamps were normalized by old migrations.
+  await sequelize.query(`
+    UPDATE po_pack_plans
+    SET label_printed_at = COALESCE(assigned_at, updated_at, created_at)
+    WHERE status = 'label_printed' AND label_printed_at IS NULL
+  `);
+
+  // Re-derive only items that already have at least one printed label. Items
+  // from the old scan-first flow remain `ready_to_print` until their labels are
+  // actually printed; completed/cancelled rows are deliberately untouched.
+  await sequelize.query(`
+    UPDATE po_session_items i
+    SET status = CASE
+      WHEN NOT EXISTS (
+        SELECT 1 FROM po_pack_plans p
+        WHERE p.po_session_item_id = i.id AND p.status <> 'cancelled' AND p.label_printed_at IS NULL
+      ) THEN CASE
+        WHEN NOT EXISTS (
+          SELECT 1 FROM po_pack_plans p
+          WHERE p.po_session_item_id = i.id AND p.status <> 'cancelled' AND p.rfid_tag_id IS NULL
+        ) THEN 'printed'
+        ELSE 'labels_printed'
+      END
+      ELSE i.status
+    END
+    WHERE i.status IN ('pending_tags', 'labels_printed', 'ready_to_print')
+      AND EXISTS (
+        SELECT 1 FROM po_pack_plans p
+        WHERE p.po_session_item_id = i.id AND p.status <> 'cancelled' AND p.label_printed_at IS NOT NULL
+      )
+  `);
+}
+
+async function migrateLabelPrintItemOrderSchema() {
+  // Labels are printed in a persisted order so a batch print stays grouped per
+  // product across page reloads. `createdAt` cannot be used because bulk inserts
+  // share one timestamp and MySQL may return the tied rows in any order.
+  const queryInterface = sequelize.getQueryInterface();
+  let columns;
+  try {
+    columns = await queryInterface.describeTable('label_print_items');
+  } catch (error) {
+    if (error.original && error.original.code === 'ER_NO_SUCH_TABLE') return;
+    throw error;
+  }
+
+  if (!columns.sort_order) {
+    await queryInterface.addColumn('label_print_items', 'sort_order', {
+      type: DataTypes.INTEGER.UNSIGNED,
+      allowNull: true,
+    });
+  }
+
+  const indexes = await queryInterface.showIndex('label_print_items');
+  const hasOrderIndex = indexes.some((index) => (
+    index.name === 'label_print_items_job_sort_idx'
+    || (index.fields
+      && index.fields.length === 2
+      && index.fields[0].attribute === 'label_print_job_id'
+      && index.fields[1].attribute === 'sort_order')
+  ));
+  if (!hasOrderIndex) {
+    await queryInterface.addIndex('label_print_items', ['label_print_job_id', 'sort_order'], {
+      name: 'label_print_items_job_sort_idx',
+    });
+  }
+
+  // Backfill existing jobs by product name, SKU, then pack number. Only jobs
+  // that still have an unset row are touched so repeated runs are cheap.
+  const [jobs] = await sequelize.query(`
+    SELECT DISTINCT label_print_job_id
+    FROM label_print_items
+    WHERE sort_order IS NULL
+  `);
+  for (const job of jobs) {
+    const items = await LabelPrintItem.findAll({ where: { label_print_job_id: job.label_print_job_id } });
+    items.sort((left, right) => {
+      const leftLabel = left.label_snapshot || {};
+      const rightLabel = right.label_snapshot || {};
+      return String(leftLabel.product_name || '').localeCompare(String(rightLabel.product_name || ''))
+        || String(leftLabel.sku || '').localeCompare(String(rightLabel.sku || ''))
+        || (Number(leftLabel.pack_number) || 0) - (Number(rightLabel.pack_number) || 0)
+        || String(left.id).localeCompare(String(right.id));
+    });
+    for (let index = 0; index < items.length; index += 1) {
+      await items[index].update({ sort_order: index + 1 });
     }
   }
 }

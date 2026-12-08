@@ -84,13 +84,14 @@ API menggunakan `npm` dan web menggunakan `pnpm`; masing-masing lockfile diperta
 Implementasi aktif saat ini berfokus pada alur Admin dan placement awal Site Employee:
 
 ```text
-Produk → Session PO → RFID → Label → Scan mobile → Pilih rak → Placement
+Produk → Session PO → Cetak semua label → Scan RFID per item → Complete session
+→ Scan mobile → Pilih rak → Placement → Opname / outbound / trash
 ```
 
-Opname, autentikasi, dan multi-site masih berada pada roadmap. Placement,
-relocation, outbound, trash workflow, dan reuse RFID mengikuti lifecycle RFID
-yang ketat. Mobile React Native berada di repo terpisah dan
-menggunakan API repo ini.
+Placement, relocation, opname, outbound, dan trash hanya menerima RFID yang
+sudah melewati gate Admin (label tercetak, RFID terpasang, item `printed`, dan
+session `completed`). Autentikasi dan multi-site masih berada pada roadmap.
+Mobile React Native berada di repo terpisah dan menggunakan API repo ini.
 
 - [Arsitektur dan batas layanan](docs/ARCHITECTURE.md)
 - [PRD](docs/PRD_KOMAR_Inventory_Management.md)
