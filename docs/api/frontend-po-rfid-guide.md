@@ -2,7 +2,7 @@
 
 Dokumen ini adalah kontrak kerja untuk frontend dashboard admin. Gunakan dokumen ini untuk membangun halaman, form, tombol, state, validasi, dan integrasi API dari awal sampai akhir.
 
-> **Tujuan utama:** admin membuat satu session PO, memasukkan banyak barang, sistem menghitung kebutuhan RFID per barang, admin memindai RFID, membuat label, mencetak label, lalu menutup session secara manual.
+> **Tujuan utama:** admin membuat satu session PO, memasukkan semua barang, mencetak semua label dalam satu batch, menempelkan label ke RFID, memindai RFID per item, lalu menutup session secara manual. Setelah session selesai, barulah placement, relocation, opname, outbound, dan trash boleh memakai RFID tersebut.
 
 ---
 
@@ -42,14 +42,37 @@ Hasil:
 
 ### 1.3 Aturan paling penting
 
-1. Nilai SOP/minimum outbound **diisi admin per item**. Angka `5` hanya contoh, bukan angka tetap.
+1. Nilai `min_outbound_units` **didefinisikan admin pada katalog produk**. Angka `5` hanya contoh, bukan angka tetap.
 2. Backend menghitung `ordered_quantity = ordered_supplier_pack_quantity × supplier_pack_units_snapshot`; hasilnya wajib habis dibagi `min_outbound_units`.
 3. Satu RFID = satu paket fisik = satu label.
 4. Expiry diisi per item dan berlaku untuk seluruh paket dari item tersebut.
 5. Expiry memakai tanggal saja: `YYYY-MM-DD`, tanpa jam.
-6. Label item yang sudah selesai dicetak **tidak menutup session**.
-7. Session tetap `active`, sehingga admin boleh menambah item baru kapan pun sebelum session ditutup manual.
-8. Session hanya dapat `completed` jika semua item di dalamnya sudah memiliki label tercetak.
+6. Urutan wajib: **tambah semua item → cetak semua label (satu batch) → tempel label ke RFID → scan RFID per item → selesaikan session**.
+7. Label bersifat generik: berisi nama produk, nomor session, isi repack, dan expiry. Label **tidak** berisi UID RFID, nomor paket, atau kode label. Karena itu label boleh dicetak sebelum RFID discan.
+8. Label dari "Cetak semua label" diurutkan dan dikelompokkan per produk/SKU, lalu nomor paket, memakai urutan yang tersimpan di `label_print_items.sort_order`. Urutan ini stabil saat halaman cetak dimuat ulang.
+9. `po_pack_plans.label_printed_at` adalah sumber kebenaran label tercetak.
+10. Scan RFID tetap boleh dilakukan setelah semua label item tercetak. Item baru boleh ditambahkan kapan pun selama session `active`; cetak labelnya sebelum scan.
+11. Session hanya dapat `completed` jika semua label tercetak **dan** semua RFID terpasang **dan** semua item berstatus `printed`.
+12. Placement, relocation, opname, outbound, dan trash menolak RFID sampai item `printed` dan session `completed`.
+
+### 1.4 Kapan UID RFID boleh digunakan kembali
+
+Gunakan lifecycle berikut sebagai aturan utama. Status `inventory_movements`
+yang dipakai adalah movement terakhir untuk UID tersebut, bukan sekadar adanya
+riwayat lama.
+
+| Kondisi UID | Boleh dipakai untuk product/PO baru? | Tindakan |
+|---|---:|---|
+| Belum pernah masuk session/pack plan | Ya | UID baru didaftarkan otomatis lalu di-assign oleh scan Admin. |
+| Sudah masuk session atau `unplaced` | Tidak | Jangan assign ke item lain; UID masih terikat pada pack plan lama. |
+| `placed` | Tidak | Gunakan proses relokasi atau lifecycle inventory yang sesuai. |
+| `relocation` | Tidak | Tunggu sampai lifecycle berikutnya selesai. |
+| Saat proses `outbound`/`trash` berlangsung | Tidak | Tunggu transaksi terminal berhasil dan assignment dilepas. |
+| Setelah `outbound`/`trash` berhasil | Ya | UID kembali `available` dan boleh di-assign ke pack baru. |
+| Assignment dilepas secara resmi sebelum placement | Ya | UID kembali `available` dan boleh dipakai ulang. |
+
+UID tidak pernah boleh dibuat sebagai record kedua. Reuse selalu menggunakan
+record RFID yang sama setelah syarat lifecycle terpenuhi.
 
 ---
 
@@ -145,7 +168,7 @@ Beberapa endpoint scan mengembalikan hasil per UID, bukan hanya `data`:
 |---|---|
 | `product.id` | Menambah item ke session. |
 | `poSession.id` | Membuka detail session, menambah item, complete/cancel. |
-| `poSessionItem.id` | Scan RFID, lihat progress, buat print job. |
+| `poSessionItem.id` | Scan RFID, lihat progress, buat print job per item (legacy). |
 | `poPackPlan.id` | Lepas RFID salah scan atau cetak ulang satu label. |
 | `labelPrintJob.id` | Mengambil data label dan menandai hasil cetak. |
 | `rfidTag.id` | Referensi RFID; umumnya tidak perlu dipilih manual oleh admin. |
@@ -174,28 +197,35 @@ active → cancelled
 ### 3.2 Status item session
 
 ```text
-pending_tags → ready_to_print → printed
+pending_tags → labels_printed → printed
+pending_tags → ready_to_print → printed        (legacy scan-first)
 ```
 
 | Status | Arti | UI yang disarankan |
 |---|---|---|
-| `pending_tags` | RFID belum lengkap. | Tampilkan progres scan dan tombol Scan RFID. |
-| `ready_to_print` | Semua RFID sudah terpasang. | Tampilkan tombol Buat Label / Cetak Label. |
-| `printed` | Semua label item sudah ditandai tercetak. | Tampilkan badge selesai dan tombol Cetak Ulang per paket. |
+| `pending_tags` | Label belum semua tercetak dan RFID belum lengkap. | Tampilkan tombol cetak label; scan baru boleh setelah label tercetak. |
+| `labels_printed` | Semua label item sudah tercetak, RFID belum lengkap. | Tampilkan progres scan dan tombol Scan RFID. |
+| `ready_to_print` | Semua RFID terpasang, label belum tercetak (flow lama). | Tampilkan tombol cetak label. |
+| `printed` | Semua label tercetak **dan** semua RFID terpasang. | Tampilkan badge selesai dan tombol Cetak Ulang per paket. |
 | `cancelled` | Item berasal dari session dibatalkan. | Read-only. |
+
+`printed` adalah satu-satunya status item yang siap untuk langkah downstream. Lihat juga `po_pack_plans.label_printed_at` untuk status label per paket.
 
 ### 3.3 Status paket rencana
 
 ```text
-pending_tag → tag_assigned → label_printed
+label-first:   pending_tag → label_printed        (label dicetak dulu, lalu scan)
+legacy:        pending_tag → tag_assigned → label_printed
 ```
 
 | Status | Arti | Aksi frontend |
 |---|---|---|
-| `pending_tag` | Belum ada UID RFID. | Menunggu hasil scan. |
-| `tag_assigned` | RFID sudah dipasangkan, label belum ditandai tercetak. | Boleh lepas RFID jika salah scan; boleh masuk print job. |
-| `label_printed` | Label sudah tercetak. | Tidak boleh lepas RFID lewat API biasa; boleh cetak ulang. |
+| `pending_tag` | Belum ada UID RFID. Bisa jadi label sudah tercetak (`label_printed_at` terisi) atau belum. | Cek `label_printed_at`: bila terisi, tunggu scan; bila kosong, cetak label dulu. |
+| `tag_assigned` | RFID sudah dipasangkan, label belum ditandai tercetak (flow lama). | Boleh lepas RFID; boleh masuk print job. |
+| `label_printed` | Label sudah tercetak dan RFID sudah terpasang. | Boleh cetak ulang; lepas RFID hanya selama session `active`. |
 | `cancelled` | Session dibatalkan. | Read-only. |
+
+> Pada flow label-first, paket tanpa RFID tetap `pending_tag` meskipun `label_printed_at` sudah terisi. Setelah RFID discan, statusnya langsung menjadi `label_printed`.
 
 ### 3.4 Status print job
 
@@ -210,7 +240,9 @@ generated → failed
 | `generated` | Data label berhasil dibuat backend, belum dikonfirmasi tercetak. | Preview, kirim ke printer, atau tandai printed setelah berhasil. |
 | `printed` | Printer sudah sukses dan dikonfirmasi. | Tampilkan riwayat cetak. |
 | `failed` | Status cadangan untuk integrasi print bridge di masa depan. API saat ini belum menyediakan endpoint untuk mengubah job menjadi `failed`. | Tampilkan informasi gagal bila status ini diterima; jangan mengirim `mark-printed`. |
-| `cancelled` | Job tidak lagi valid, misalnya RFID dilepas sebelum dicetak. | Jangan dicetak. |
+| `cancelled` | Job tidak lagi valid, misalnya job lama digantikan batch session yang lebih baru. | Jangan dicetak. |
+
+Print job batch session dibuat dengan `po_session_item_id: null` dan `job_type: initial`. Job per item dan reprint memiliki `po_session_item_id` untuk jejak audit.
 
 ---
 
@@ -222,27 +254,28 @@ generated → failed
 |---|---|---|
 | Katalog produk | Melihat dan mengelola produk. | `/api/products` |
 | Daftar session PO | Mencari, membuat, dan membuka session. | `/api/po-sessions` |
-| Detail session PO | Menambah item dan melihat seluruh progres. | `/api/po-sessions/:id` |
-| Form item session | Memasukkan produk, jumlah, SOP, expiry. | `POST /api/po-sessions/:id/items` |
+| Detail session PO | Menambah item, mencetak batch label, dan melihat seluruh progres. | `/api/po-sessions/:id` |
+| Form item session | Memasukkan produk, jumlah supplier, expiry; konfigurasi repack diambil dari produk. | `POST /api/po-sessions/:id/items` |
 | Scan RFID | Menampilkan kebutuhan, UID masuk, error, dan sisa tag. | `POST /api/po-session-items/:id/rfid-scans` |
-| Preview/cetak label | Menampilkan label dan memicu print. | `/api/print-jobs/:id` |
+| Preview/cetak label | Menampilkan label dan memicu print. | `/api/po-sessions/:id/print-jobs`, `/api/print-jobs/:id` |
 
 ### 4.2 Alur pengguna lengkap
 
 ```mermaid
 flowchart TD
   A[Admin membuka daftar session] --> B[Buat session PO]
-  B --> C[Tambah item produk]
+  B --> C[Tambah semua item produk]
   C --> D[Backend menghitung jumlah RFID]
-  D --> E[Admin scan RFID untuk item]
-  E --> F{RFID sudah lengkap?}
-  F -- Belum --> E
-  F -- Sudah --> G[Buat print job]
-  G --> H[Preview atau kirim ke printer]
-  H --> I[Tandai print job printed]
-  I --> J{Ada item lain?}
+  D --> E[Cetak semua label: satu batch session]
+  E --> F[Tandai print job printed]
+  F --> G[Tempel label generik ke RFID]
+  G --> H[Scan RFID per item]
+  H --> I{RFID item lengkap?}
+  I -- Belum --> H
+  I -- Sudah --> J{Ada item baru?}
   J -- Ya --> C
   J -- Tidak --> K[Admin complete session]
+  K --> L[Placement, relocation, opname, outbound, trash]
 ```
 
 ---
@@ -327,7 +360,7 @@ DELETE /api/products/:productId
 
 - `PUT` menggunakan payload produk lengkap atau field yang ingin diubah sesuai kontrak API produk.
 - Produk yang sudah dipakai proses inventori sebaiknya diubah menjadi `inactive`, bukan dihapus.
-- `supplier_pack_units` adalah default kemasan pembelian supplier. `min_outbound_units` item tetap dikirim frontend saat membuat item karena admin boleh memilih ukuran repack berbeda dari default produk.
+- `supplier_pack_units` dan `min_outbound_units` berasal dari produk terpilih dan tidak dikirim ulang pada payload item PO. PO menyimpan keduanya sebagai snapshot agar histori tidak berubah ketika katalog diedit.
 - Jika `supplier_pack_label` tidak dikirim saat membuat produk baru, backend menggunakan nilai aplikasi `"pack"`. Field ini boleh bernilai `null` untuk histori legacy.
 - Field legacy `units_per_pack` tidak lagi dikirim oleh API produk dan tidak boleh dipakai frontend untuk kalkulasi baru.
 - `expiry_required` saat ini adalah informasi katalog. Backend session masih mengizinkan `expires_on` kosong karena expiry disepakati opsional.
@@ -469,14 +502,15 @@ Contoh struktur yang disederhanakan:
         "min_outbound_units": 5,
         "expires_on": "2026-12-31",
         "required_rfid_count": 120,
-        "status": "ready_to_print",
+        "status": "labels_printed",
         "packPlans": [
           {
             "id": "PACK_PLAN_UUID",
             "sequence_number": 1,
             "units": 5,
-            "status": "tag_assigned",
+            "status": "pending_tag",
             "label_code": "LBL-...",
+            "label_printed_at": "2026-12-04T07:50:54.000Z",
             "rfidTag": {
               "id": 1,
               "rfid_number": "E2806894000040168D432183",
@@ -520,7 +554,7 @@ POST /api/po-sessions/:sessionId/cancel
 **Aturan:**
 
 - RFID yang telah terpasang tetapi belum dicetak akan dilepas kembali ke status tersedia.
-- Session dengan label `label_printed` ditolak untuk pembatalan otomatis.
+- Session yang sudah memiliki `label_printed_at` atau paket `label_printed` **ditolak** untuk pembatalan otomatis. Label generik sudah terlanjur dicetak dan tidak bisa ditarik kembali.
 - Session `completed` tidak dapat dibatalkan melalui endpoint ini.
 
 **UI:** tampilkan modal konfirmasi dengan penjelasan bahwa assignment RFID yang belum dicetak akan dilepas.
@@ -531,15 +565,16 @@ POST /api/po-sessions/:sessionId/cancel
 POST /api/po-sessions/:sessionId/complete
 ```
 
-**Digunakan ketika:** admin yakin tidak ada item baru yang perlu ditambahkan dan seluruh item sudah selesai dicetak.
+**Digunakan ketika:** admin yakin tidak ada item baru yang perlu ditambahkan, semua label sudah tercetak, dan semua RFID sudah discan.
 
-Backend menolak jika satu atau lebih item belum `printed`.
+Backend memvalidasi setiap pack plan secara eksplisit. Penolakan `409` berisi array item dengan `missing_steps` bila ada yang belum lengkap (`no_pack_plans`, `labels_not_printed`, `rfid_not_assigned`, `pack_plan_not_ready`, `item_not_printed`).
 
 **UI:**
 
 - Tombol **Selesaikan Session** hanya aktif bila semua item berstatus `printed`.
 - Tetap panggil API; validasi frontend hanya membantu UX, backend adalah sumber kebenaran.
 - Setelah sukses, ubah tampilan session menjadi read-only.
+- Setelah `completed`, tampilkan bahwa placement, relocation, opname, outbound, dan trash sudah boleh memakai RFID tersebut.
 
 ---
 
@@ -556,7 +591,6 @@ Content-Type: application/json
 {
   "product_id": "PRODUCT_UUID",
   "ordered_supplier_pack_quantity": 50,
-  "min_outbound_units": 5,
   "expires_on": "2026-12-31",
   "notes": "Simpan pada rak pendingin"
 }
@@ -566,7 +600,6 @@ Content-Type: application/json
 |---|---:|---|
 | `product_id` | Ya | UUID produk aktif dari katalog. |
 | `ordered_supplier_pack_quantity` | Ya | Jumlah pack yang dipesan dari supplier, contoh `50`. |
-| `min_outbound_units` | Ya | Integer positif; jumlah unit yang diwakili oleh satu RFID/paket. |
 | `expires_on` | Tidak | `YYYY-MM-DD` atau `null`. |
 | `notes` | Tidak | Catatan item. |
 
@@ -576,7 +609,7 @@ Content-Type: application/json
 
 ```text
 estimatedOrderedQuantity = ordered_supplier_pack_quantity × product.supplier_pack_units
-estimatedRfid = estimatedOrderedQuantity / min_outbound_units
+estimatedRfid = estimatedOrderedQuantity / product.min_outbound_units
 ```
 
 Tampilkan preview seperti:
@@ -614,7 +647,7 @@ Namun hasil API tetap sumber kebenaran.
 PATCH /api/po-session-items/:itemId
 ```
 
-**Digunakan ketika:** admin salah memasukkan produk, jumlah order, SOP, expiry, atau catatan, tetapi belum ada RFID yang dipasangkan.
+**Digunakan ketika:** admin salah memasukkan produk, jumlah order, expiry, atau catatan, dan item belum memiliki label tercetak maupun RFID terpasang.
 
 Kirim payload item lengkap:
 
@@ -622,7 +655,6 @@ Kirim payload item lengkap:
 {
   "product_id": "PRODUCT_UUID",
   "ordered_supplier_pack_quantity": 100,
-  "min_outbound_units": 10,
   "expires_on": null,
   "notes": "Revisi jumlah dari supplier"
 }
@@ -630,7 +662,7 @@ Kirim payload item lengkap:
 
 Backend menghapus pack plan kosong sebelumnya dan membuat pack plan baru berdasarkan angka terbaru.
 
-**Aturan UI:** sembunyikan/nonaktifkan tombol Edit jika item sudah mempunyai RFID. Jika tetap dipanggil, backend mengembalikan `409`.
+**Aturan UI:** sembunyikan/nonaktifkan tombol Edit jika item sudah mempunyai RFID **atau** labelnya sudah tercetak. Jika tetap dipanggil, backend mengembalikan `409`.
 
 ### 8.3 Hapus item sebelum scan
 
@@ -638,12 +670,12 @@ Backend menghapus pack plan kosong sebelumnya dan membuat pack plan baru berdasa
 DELETE /api/po-session-items/:itemId
 ```
 
-**Digunakan ketika:** item salah ditambahkan dan belum memiliki RFID yang terpasang.
+**Digunakan ketika:** item salah ditambahkan dan belum memiliki RFID terpasang maupun label tercetak.
 
 **Aturan UI:**
 
 - tampilkan konfirmasi;
-- hanya aktif bila RFID terpasang masih `0`;
+- hanya aktif bila RFID terpasang masih `0` dan label belum tercetak;
 - refresh detail session setelah sukses.
 
 ---
@@ -666,15 +698,17 @@ Content-Type: application/json
 }
 ```
 
-**Digunakan ketika:** halaman scan menerima UID dari reader RFID untuk item yang sedang diproses.
+**Digunakan ketika:** halaman scan menerima UID dari reader RFID untuk item yang labelnya sudah tercetak.
+
+**Prasyarat label-first:** scan pertama untuk sebuah item ditolak dengan `409` dan `code: LABELS_NOT_PRINTED` bila label item belum tercetak. Pengecualian kompatibilitas: item lama yang sudah memiliki minimal satu RFID terpasang tetap boleh melanjutkan scan walaupun labelnya belum lengkap.
 
 Backend melakukan hal berikut secara atomik:
 
 1. Menghapus spasi dan mengubah UID menjadi huruf besar.
-2. Menolak UID duplikat dalam request yang sama.
-3. Jika UID belum ada, menyimpan RFID baru.
-4. Jika UID sudah ada tetapi `available`, memasangkannya ke paket berikutnya.
-5. Menolak UID yang sudah digunakan oleh proses lain.
+2. Mengabaikan UID duplikat dalam request yang sama tanpa membuat assignment kedua.
+3. Jika UID belum ada, membuat record RFID baru dengan status `available`, lalu mendaftarkannya ke paket berikutnya dalam transaksi yang sama. Respons sukses menandai `registered_now: true`.
+4. Jika UID sudah ada tetapi `available`, memasangkannya ke paket berikutnya. Ini adalah jalur reuse setelah assignment dilepas atau lifecycle lama selesai.
+5. Menolak UID yang sudah digunakan oleh proses lain atau belum dilepas dari lifecycle lama.
 6. Memasangkan setiap UID yang valid ke `pack plan` kosong dengan nomor paket berurutan.
 
 **Respons sukses contoh:**
@@ -685,7 +719,10 @@ Backend melakukan hal berikut secara atomik:
   "total_requested": 2,
   "total_assigned": 2,
   "total_errors": 0,
+  "ignored_duplicates": 0,
   "remaining_rfid_count": 118,
+  "labels_printed": true,
+  "item_status": "labels_printed",
   "results": [
     {
       "index": 0,
@@ -693,7 +730,8 @@ Backend melakukan hal berikut secara atomik:
       "id": 1,
       "pack_plan_id": "PACK_PLAN_UUID_1",
       "pack_number": 1,
-      "label_code": "LBL-..."
+       "label_code": "LBL-...",
+       "registered_now": true
     },
     {
       "index": 1,
@@ -716,6 +754,7 @@ Backend melakukan hal berikut secara atomik:
   "total_requested": 2,
   "total_assigned": 1,
   "total_errors": 1,
+  "ignored_duplicates": 0,
   "remaining_rfid_count": 117,
   "results": [
     {
@@ -728,8 +767,8 @@ Backend melakukan hal berikut secara atomik:
     {
       "index": 1,
       "rfid_number": "E2806894000040168D43218C",
-      "code": "already_assigned",
-      "message": "RFID UID is already assigned to another process."
+      "code": "RFID_ALREADY_ASSIGNED_TO_PO",
+      "message": "RFID ini masih digunakan pada PO lain dan belum dapat digunakan kembali."
     }
   ]
 }
@@ -740,9 +779,22 @@ Backend melakukan hal berikut secara atomik:
 | `errors[].code` | Arti untuk admin | Perlakuan UI |
 |---|---|---|
 | `invalid_uid` | Reader mengirim UID kosong/tidak valid. | Tampilkan merah; jangan hitung sebagai scan berhasil. |
-| `duplicate_in_request` | UID sama terbaca lebih dari sekali dalam satu submit. | Deduplikasi tampilan; jangan kirim ulang otomatis. |
-| `already_assigned` | UID sudah dipakai paket/proses lain. | Tampilkan error permanen dan minta admin memakai tag lain. |
-| `no_remaining_pack` | Kebutuhan RFID item sudah penuh. | Hentikan scan dan arahkan ke label. |
+| `duplicate_in_request` | UID sama terbaca lebih dari sekali dalam satu submit. | Abaikan diam-diam; jangan tampilkan alert dan jangan membuat assignment kedua. |
+| `RFID_DUPLICATE_IN_ITEM` | UID sudah dipakai pada item yang sedang diproses. | Tampilkan label DITOLAK pada modal Realtime RFID Scan. |
+| `RFID_DUPLICATE_IN_SESSION` | UID sudah dipakai item lain dalam PO/session yang sama. | Tampilkan label DITOLAK dan minta admin memakai tag lain. |
+| `RFID_ALREADY_ASSIGNED_TO_PO` | UID masih dipakai pada PO lain. | Tampilkan PO lama bila tersedia; lepaskan dahulu atau selesaikan lifecycle-nya. |
+| `RFID_ALREADY_PLACED` | UID masih memiliki lifecycle placed/relocation. | Tampilkan DITOLAK; gunakan relokasi, outbound, atau trash sesuai kondisi barang. |
+| `RFID_NOT_REGISTERED` | UID belum terdaftar pada flow yang memang mensyaratkan master lebih dahulu. | Pada Admin realtime PO, UID baru akan didaftarkan dan dipasangkan otomatis; pada flow placement/mobile, daftarkan melalui master RFID. |
+| `RFID_REUSE_NOT_RELEASED` | UID masih terikat pada pack/lifecycle lama. | Lepaskan assignment atau selesaikan lifecycle outbound/trash sebelum assignment ulang. |
+| `RFID_DATA_INCONSISTENT` | Riwayat movement dan assignment RFID tidak konsisten. | Hentikan pemakaian UID dan minta Admin melakukan rekonsiliasi data. |
+| `LABELS_NOT_PRINTED` | Label item belum dicetak sehingga scan pertama ditolak. | Tampilkan arahan untuk mencetak semua label lalu scan lagi. |
+| `no_remaining_pack` | Kebutuhan RFID item sudah penuh. | Hentikan scan dan lanjut ke item berikutnya / selesaikan session. |
+
+Pada modal **REALTIME RFID SCAN**, hanya tampilkan dua hasil: `BERHASIL` atau
+`DITOLAK`. Pembacaan berulang/duplikat tidak ditampilkan sebagai alert, tidak
+menambah riwayat, dan tidak membuat assignment kedua. Error tidak perlu
+ditampilkan sebagai alert global halaman. Orange Pi tetap mengirim event scan
+seperti biasa; FE menerima hasil melalui `scan.result`.
 
 ### 9.3 Progress RFID
 
@@ -767,10 +819,14 @@ Contoh respons:
     "required_rfid_count": 120,
     "assigned_rfid_count": 2,
     "remaining_rfid_count": 118,
-    "status": "pending_tags"
+    "label_printed_count": 120,
+    "all_labels_printed": true,
+    "status": "labels_printed"
   }
 }
 ```
+
+`label_printed_count` dan `all_labels_printed` membantu UI memutuskan apakah tombol scan boleh aktif. Scan hanya boleh dimulai bila `all_labels_printed` bernilai `true` (atau item lama sudah memiliki assignment RFID).
 
 ### 9.4 Realtime reader melalui WebSocket
 
@@ -787,8 +843,28 @@ Content-Type: application/json
 }
 ```
 
-Setelah session dibuat, dashboard terhubung ke `ws://<api-host>:3000/ws` dan
-mengirim handshake:
+Setelah session dibuat, dashboard terhubung ke WebSocket API pada path `/ws` dan
+mengirim handshake. Untuk akses lokal gunakan `ws://<api-host>:3000/ws`.
+Jika dashboard dibuka melalui Cloudflare, gunakan URL WSS API, bukan URL FE:
+
+```env
+NEXT_PUBLIC_RFID_WS_URL=wss://<api-tunnel>.trycloudflare.com/ws
+```
+
+`NEXT_PUBLIC_RFID_WS_URL` dibaca saat build Next.js. Setelah Quick Tunnel
+mendapat URL baru, perbarui environment dan build/restart web kembali.
+
+Contoh URL yang dipakai frontend:
+
+```text
+ws://localhost:3000/ws                         # lokal
+wss://<api-tunnel>.trycloudflare.com/ws        # Cloudflare API tunnel
+```
+
+Jangan gunakan `ws://<frontend-tunnel>.trycloudflare.com/ws`,
+`/api/ws`, atau port FE `3001`; WebSocket berada di API port `3000`.
+
+Dashboard kemudian mengirim handshake:
 
 ```json
 {
@@ -839,22 +915,59 @@ session baru.
 DELETE /api/po-pack-plans/:packPlanId/rfid
 ```
 
-**Digunakan ketika:** admin memasangkan UID ke paket yang salah, tetapi label belum ditandai tercetak.
+**Digunakan ketika:** admin memasangkan UID ke paket yang salah, termasuk saat label sudah tercetak tetapi session masih `active`.
 
 Hasil:
 
 - RFID kembali `available`;
 - paket kembali `pending_tag`;
-- item kembali `pending_tags`;
-- print job `generated` yang mengandung paket tersebut dibatalkan agar label lama tidak dicetak.
+- `label_printed_at` **dipertahankan** karena label generik tetap menempel pada paket;
+- status item diturunkan ulang: `labels_printed` bila semua label masih ada, atau `pending_tags` bila belum;
+- label yang sudah tercetak perlu dipindahkan ke tag pengganti.
 
-**UI:** selalu tampilkan konfirmasi, termasuk UID RFID dan nomor paket yang akan dilepas.
+**Aturan:** pelepasan hanya boleh selama session masih `active`. Setelah session `completed`, RFID tidak dapat dilepas melalui endpoint ini.
+
+**UI:** selalu tampilkan konfirmasi, termasuk UID RFID dan nomor paket yang akan dilepas, serta peringatan bahwa label fisik harus dipindahkan ke tag pengganti.
 
 ---
 
 ## 10. API label dan printer
 
-### 10.1 Buat print job untuk satu item
+### 10.1 Buat print job batch untuk satu session (alur utama)
+
+```http
+POST /api/po-sessions/:sessionId/print-jobs
+Content-Type: application/json
+```
+
+```json
+{
+  "format": "pdf"
+}
+```
+
+**Digunakan ketika:** admin sudah menambahkan semua item dan menekan **Cetak semua label**.
+
+Backend:
+
+- mengambil semua pack plan pada session yang `label_printed_at` masih kosong dan statusnya bukan `cancelled`;
+- mengurutkan label per item (urutan pembuatan item) lalu nomor paket;
+- membuat **satu** print job gabungan dengan `po_session_item_id: null`;
+- membatalkan job `generated` lama pada session yang sama agar label tidak tercetak dua kali;
+- mengembalikan `201` beserta `label_count`.
+
+Item yang ditambahkan setelah batch pertama otomatis ikut pada batch berikutnya. Endpoint menolak `409` bila session tidak `active` atau semua label sudah tercetak.
+
+Format tersedia:
+
+| `format` | Kapan dipakai |
+|---|---|
+| `pdf` | Browser menampilkan preview/print dialog atau aplikasi print bridge menerima PDF. |
+| `zpl` | Printer Zebra atau print bridge yang menerima format ZPL. |
+
+Untuk UI Admin standar, gunakan satu opsi saja: **Cetak semua label** dengan format `pdf`. Dukungan `zpl` tetap dipertahankan pada API untuk kompatibilitas print bridge atau integrasi Zebra khusus, tetapi tidak ditampilkan kepada user agar alur tidak membingungkan.
+
+### 10.2 Buat print job per item (legacy / troubleshooting)
 
 ```http
 POST /api/po-session-items/:itemId/print-jobs
@@ -867,18 +980,11 @@ Content-Type: application/json
 }
 ```
 
-Format tersedia:
+Endpoint ini dipertahankan untuk kompatibilitas dan kasus khusus. Endpoint ini **tidak lagi mewajibkan semua RFID terpasang**; endpoint hanya membuat job untuk pack plan yang labelnya belum tercetak. Alur yang direkomendasikan tetap batch session di 10.1.
 
-| `format` | Kapan dipakai |
-|---|---|
-| `pdf` | Browser menampilkan preview/print dialog atau aplikasi print bridge menerima PDF. |
-| `zpl` | Printer Zebra atau print bridge yang menerima format ZPL. |
+Jika item sudah memiliki initial print job berstatus `generated` atau `printed`, backend mengembalikan job yang sama dan tidak membuat row baru. Response job baru adalah `201`; response job yang digunakan ulang adalah `200` dengan `reused: true`.
 
-**Digunakan ketika:** semua RFID item sudah lengkap dan admin menekan **Buat Label**.
-
-Backend menolak bila masih ada RFID yang belum terpasang.
-
-### 10.2 Ambil data label dari print job
+### 10.3 Ambil data label dari print job
 
 ```http
 GET /api/print-jobs/:printJobId
@@ -886,7 +992,7 @@ GET /api/print-jobs/:printJobId
 
 **Digunakan ketika:** halaman preview label dibuka atau print bridge membutuhkan data label.
 
-Setiap `items[]` pada respons memiliki `label_snapshot`. Gunakan snapshot ini sebagai sumber data cetak, bukan data produk live, agar label tetap sesuai kondisi saat job dibuat.
+Setiap `items[]` pada respons memiliki `label_snapshot`. Gunakan snapshot ini sebagai sumber data cetak, bukan data produk live, agar label tetap sesuai kondisi saat job dibuat. Karena label bersifat generik, `rfid_uid` dapat bernilai `null` pada batch yang dicetak sebelum scan.
 
 Contoh `label_snapshot`:
 
@@ -899,29 +1005,31 @@ Contoh `label_snapshot`:
   "units": 5,
   "pack_number": 1,
   "expiry_date": "2026-12-31",
-  "rfid_uid": "E2806894000040168D432183",
+  "rfid_uid": null,
   "label_code": "LBL-..."
 }
 ```
 
-`label_snapshot` saat ini menunjukkan hasil repack melalui `units`, contoh `5 pcs`. Data kemasan supplier (`50 pack × 12 pcs`) tidak ikut dicetak oleh backend secara default. Jika nantinya perlu dicetak, itu merupakan perubahan kontrak label baru, bukan nilai yang boleh diasumsikan frontend.
+**Kontrak label generik:** data yang boleh dicetak adalah nama produk, nomor session, isi repack (`units` + `base_unit`), dan expiry. Jangan mencetak UID RFID, nomor paket, atau kode label pada label fisik. `pack_number` dan `label_code` tetap tersedia di JSON untuk keperluan internal/audit, bukan untuk dicetak. Data kemasan supplier (`50 pack × 12 pcs`) tidak ikut dicetak.
 
-### 10.3 Urutan proses cetak yang benar
+### 10.5 Urutan proses cetak yang benar
 
 ```text
-1. POST print-jobs
-2. GET print-jobs/:id
+1. POST /api/po-sessions/:sessionId/print-jobs
+2. GET /api/print-jobs/:id
 3. Frontend preview / kirim data ke printer atau print bridge
-4. Printer sukses mencetak fisik
-5. POST print-jobs/:id/mark-printed
-6. Frontend refresh detail session
+4. Printer sukses mencetak semua label fisik
+5. POST /api/print-jobs/:id/mark-printed
+6. Tempel label ke RFID
+7. Scan RFID per item
+8. Frontend refresh detail session
 ```
 
 **Jangan memanggil `mark-printed` sebelum printer benar-benar sukses.** Jika browser gagal, printer offline, atau kertas habis, biarkan job tetap `generated` dan tawarkan tombol coba cetak lagi.
 
-Untuk menghindari job ganda, nonaktifkan tombol **Buat Label** selama request sedang berlangsung dan selama item sudah mempunyai print job `generated`. Backend saat ini belum menolak pembuatan initial print job kedua secara otomatis.
+Untuk menghindari job ganda, nonaktifkan tombol **Cetak semua label** selama request sedang berlangsung. Backend membatalkan job `generated` lama pada session yang sama saat batch baru dibuat. Tombol batch juga nonaktif ketika tidak ada label yang tersisa untuk dicetak.
 
-### 10.4 Tandai print job sukses tercetak
+### 10.6 Tandai print job sukses tercetak
 
 ```http
 POST /api/print-jobs/:printJobId/mark-printed
@@ -932,13 +1040,14 @@ POST /api/print-jobs/:printJobId/mark-printed
 Efek backend:
 
 - print job menjadi `printed`;
-- pack plan terkait menjadi `label_printed`;
-- bila seluruh label item sudah tercetak, item menjadi `printed`;
+- setiap pack plan pada job mendapat `label_printed_at`;
+- pack plan yang **sudah** memiliki RFID menjadi `label_printed`; pack tanpa RFID tetap `pending_tag`;
+- status item diturunkan ulang: `labels_printed` bila semua label ada tetapi RFID belum lengkap, atau `printed` bila semua label dan RFID lengkap;
 - session **tetap `active`** sampai admin memanggil endpoint `complete`.
 
-Endpoint ini aman dipanggil ulang untuk job yang sudah `printed`; backend mengembalikan sukses tanpa membuat perubahan tambahan. Tetap tampilkan konfirmasi pada aksi pertama karena status `printed` mengunci pelepasan RFID biasa.
+Endpoint ini aman dipanggil ulang untuk job yang sudah `printed`; backend mengembalikan sukses tanpa membuat perubahan tambahan. Tetap tampilkan konfirmasi pada aksi pertama karena label yang sudah tercetak tidak dapat dibatalkan otomatis.
 
-### 10.5 Cetak ulang satu label
+### 10.7 Cetak ulang satu label
 
 ```http
 POST /api/po-pack-plans/:packPlanId/reprint
@@ -951,14 +1060,14 @@ Content-Type: application/json
 }
 ```
 
-**Digunakan ketika:** label rusak, hilang, tinta buram, atau perlu dicetak ulang untuk satu RFID/paket tertentu.
+**Digunakan ketika:** label rusak, hilang, tinta buram, atau perlu dicetak ulang untuk satu paket tertentu.
 
-Backend membuat print job versi baru, tetapi **tidak membuat RFID baru dan tidak membuat paket baru**.
+Prasyarat: paket sudah memiliki label tercetak (`label_printed_at` terisi). RFID tidak wajib ada pada saat cetak ulang karena label bersifat generik. Backend membuat print job versi baru, tetapi **tidak membuat RFID baru dan tidak membuat paket baru**.
 
 UI yang disarankan:
 
-- letakkan tombol **Cetak Ulang** pada setiap baris paket;
-- tampilkan konfirmasi berisi nomor paket dan UID RFID;
+- letakkan tombol **Cetak Ulang** pada setiap baris paket yang labelnya sudah tercetak;
+- tampilkan konfirmasi berisi nomor paket dan UID RFID bila ada;
 - tampilkan penanda versi cetak dari data print job bila diperlukan.
 
 ---
@@ -970,11 +1079,20 @@ UI yang disarankan:
 ```text
 GET  /api/products
 POST /api/po-sessions
-POST /api/po-sessions/:sessionId/items
+POST /api/po-sessions/:sessionId/items   (ulangi untuk semua item)
 GET  /api/po-sessions/:sessionId
 ```
 
-### 11.2 Scan sampai lengkap
+### 11.2 Cetak semua label (batch)
+
+```text
+POST /api/po-sessions/:sessionId/print-jobs
+GET  /api/print-jobs/:printJobId
+POST /api/print-jobs/:printJobId/mark-printed
+GET  /api/po-sessions/:sessionId
+```
+
+### 11.3 Tempel label lalu scan sampai lengkap
 
 ```text
 GET  /api/po-session-items/:itemId/rfid-progress
@@ -984,25 +1102,16 @@ POST /api/po-session-items/:itemId/rfid-scans
 GET  /api/po-session-items/:itemId/rfid-progress
 ```
 
-### 11.3 Cetak label
-
-```text
-POST /api/po-session-items/:itemId/print-jobs
-GET  /api/print-jobs/:printJobId
-POST /api/print-jobs/:printJobId/mark-printed
-GET  /api/po-sessions/:sessionId
-```
-
-### 11.4 Tambah item baru setelah item lama sudah dicetak
+### 11.4 Tambah item baru setelah batch label lama dicetak
 
 ```text
 POST /api/po-sessions/:sessionId/items
-POST /api/po-session-items/:newItemId/rfid-scans
-POST /api/po-session-items/:newItemId/print-jobs
+POST /api/po-sessions/:sessionId/print-jobs   (hanya label item baru yang tercetak)
 POST /api/print-jobs/:newPrintJobId/mark-printed
+POST /api/po-session-items/:newItemId/rfid-scans
 ```
 
-Hal ini valid selama status session masih `active`.
+Hal ini valid selama status session masih `active`. Item baru wajib dicetak labelnya sebelum scan pertama.
 
 ### 11.5 Menutup session
 
@@ -1020,15 +1129,16 @@ Gunakan tabel ini sebagai aturan implementasi tombol/action di frontend. Setelah
 | Ubah produk | `PUT /api/products/:id` | Produk ada; lengkapi `supplier_pack_units` bila produk legacy. | `200`. | Refresh daftar produk. Snapshot item lama tidak berubah. |
 | Buat session | `POST /api/po-sessions` | Nomor session unik. | `201`, `data.id`. | Navigasi ke detail session. |
 | Tambah item | `POST /api/po-sessions/:id/items` | Session `active`; produk `active`; total hasil supplier pack habis dibagi repack. | `201`, `data`, `required_rfid_count`. | **Refresh** detail session. |
-| Ubah item | `PATCH /api/po-session-items/:id` | Session `active`; tidak ada RFID terpasang; kirim payload item lengkap. | `200`. | **Refresh** detail session. |
-| Hapus item | `DELETE /api/po-session-items/:id` | Session `active`; RFID terpasang `0`. | `200`. | **Refresh** detail session. |
-| Simpan scan | `POST /api/po-session-items/:id/rfid-scans` | Session `active`; item belum `printed`; ada UID pada buffer. | `201` bila minimal satu UID terpasang; respons dapat berisi `errors`. | Update dari respons, lalu **refresh** bila perlu. |
-| Lepas RFID | `DELETE /api/po-pack-plans/:id/rfid` | Session `active`; pack belum `label_printed`. | `200`. | **Refresh** detail session; jangan gunakan print job lama. |
-| Buat print job | `POST /api/po-session-items/:id/print-jobs` | Session `active`; seluruh pack plan sudah punya RFID. | `201`, `data.id`. | Navigasi/ambil detail job. |
-| Konfirmasi cetak | `POST /api/print-jobs/:id/mark-printed` | Printer fisik benar-benar sukses. | `200`. | **Refresh** detail session. |
-| Cetak ulang | `POST /api/po-pack-plans/:id/reprint` | Pack memiliki RFID. | `201`, `data.id`. | Ambil detail job baru lalu cetak. |
-| Complete | `POST /api/po-sessions/:id/complete` | Semua item `printed`. | `200`, session `completed`. | **Refresh** detail; ubah UI menjadi read-only. |
-| Cancel | `POST /api/po-sessions/:id/cancel` | Session `active`; tidak ada pack `label_printed`. | `200`, session `cancelled`. | **Refresh** detail; ubah UI menjadi read-only. |
+| Ubah item | `PATCH /api/po-session-items/:id` | Session `active`; tidak ada RFID terpasang; label belum tercetak; kirim payload item lengkap. | `200`. | **Refresh** detail session. |
+| Hapus item | `DELETE /api/po-session-items/:id` | Session `active`; RFID terpasang `0`; label belum tercetak. | `200`. | **Refresh** detail session. |
+| Cetak batch label | `POST /api/po-sessions/:id/print-jobs` | Session `active`; masih ada pack plan dengan `label_printed_at` kosong. | `201`, `data.id`, `label_count`. | Ambil detail job lalu cetak; jangan scan sebelum `mark-printed`. |
+| Buat print job item (legacy) | `POST /api/po-session-items/:id/print-jobs` | Session `active`; masih ada label item yang belum tercetak. | `201`, `data.id`. | Ambil detail job. |
+| Simpan scan | `POST /api/po-session-items/:id/rfid-scans` | Session `active`; label item sudah tercetak (atau item legacy sudah punya assignment); item belum `printed`; ada UID pada buffer. | `201` bila minimal satu UID terpasang; respons dapat berisi `errors`. | Update dari respons, lalu **refresh** bila perlu. |
+| Lepas RFID | `DELETE /api/po-pack-plans/:id/rfid` | Session `active`; pack punya RFID. Label boleh sudah tercetak. | `200`. | **Refresh** detail; `label_printed_at` dipertahankan. |
+| Konfirmasi cetak | `POST /api/print-jobs/:id/mark-printed` | Printer fisik benar-benar sukses. | `200`. | **Refresh** detail session; item menjadi `labels_printed` atau `printed`. |
+| Cetak ulang | `POST /api/po-pack-plans/:id/reprint` | Pack sudah punya label tercetak. | `201`, `data.id`. | Ambil detail job baru lalu cetak. |
+| Complete | `POST /api/po-sessions/:id/complete` | Semua item `printed` (label + RFID lengkap). | `200`, session `completed`. | **Refresh** detail; ubah UI menjadi read-only. |
+| Cancel | `POST /api/po-sessions/:id/cancel` | Session `active`; tidak ada `label_printed_at` / pack `label_printed`. | `200`, session `cancelled`. | **Refresh** detail; ubah UI menjadi read-only. |
 
 ### 11.7 Kontrak payload item terbaru
 
@@ -1038,7 +1148,6 @@ Frontend **tidak boleh** mengirim `ordered_quantity` saat membuat atau mengubah 
 type PoSessionItemInput = {
   product_id: string; // UUID produk aktif
   ordered_supplier_pack_quantity: number; // integer > 0
-  min_outbound_units: number; // integer > 0; ukuran repack/RFID
   expires_on?: string | null; // YYYY-MM-DD
   notes?: string | null;
 };
@@ -1053,7 +1162,9 @@ type PoSessionItemComputed = {
 };
 ```
 
-Jika backend mengembalikan `400` dengan field `min_outbound_units`, jangan mencoba membulatkan hasil pembagian di frontend. Minta admin mengganti jumlah pack supplier atau ukuran repack sampai pembagian tepat.
+Jika backend mengembalikan `400` dengan field `min_outbound_units`, konfigurasi
+produk belum valid atau total order tidak dapat dibagi rata. Minta admin
+memperbaiki konfigurasi katalog atau jumlah pack supplier.
 
 ---
 
@@ -1130,9 +1241,9 @@ Validasi frontend meningkatkan pengalaman pengguna, tetapi backend tetap memvali
 
 - Produk wajib dipilih.
 - `ordered_supplier_pack_quantity` harus integer lebih dari 0.
-- `min_outbound_units` harus integer lebih dari 0.
+- `min_outbound_units` dibaca dari produk terpilih dan harus sudah valid di katalog.
 - Ambil `supplier_pack_units` dari produk terpilih untuk preview.
-- Pastikan `(ordered_supplier_pack_quantity × supplier_pack_units) % min_outbound_units === 0`.
+- Pastikan `(ordered_supplier_pack_quantity × supplier_pack_units) % product.min_outbound_units === 0`.
 - Bila expiry terisi, pakai input tanggal browser dan kirim `YYYY-MM-DD`.
 - Tampilkan kalkulasi RFID secara langsung.
 
@@ -1181,9 +1292,13 @@ Tampilkan modal konfirmasi untuk:
 | `Session number is already registered.` | Nomor session sudah dipakai. |
 | `Items can only be added to an active PO session.` | Session sudah completed/cancelled. |
 | `Remove RFID assignments before changing this item.` | Item tidak boleh diedit setelah RFID terpasang. |
-| `All required RFID tags must be assigned before labels can be generated.` | Scan belum lengkap. |
-| `A printed label cannot be released through this endpoint.` | RFID tidak dapat dilepas karena label sudah tercetak. |
-| `All items must have printed labels before the PO session can be completed.` | Session belum boleh ditutup. |
+| `Labels have already been printed for this item. A printed item cannot be changed.` | Item tidak boleh diedit/dihapus karena labelnya sudah tercetak. |
+| `Print this item's labels before scanning RFID.` / `code: LABELS_NOT_PRINTED` | Scan pertama ditolak sebelum label item tercetak. |
+| `All labels for this PO session have already been printed.` | Tidak ada label tersisa untuk batch berikutnya. |
+| `All required RFID tags must be assigned before labels can be generated.` | Pesan lama; endpoint print baru tidak lagi mensyaratkan ini. |
+| `A label must be printed before it can be reprinted.` | Cetak ulang hanya untuk paket yang labelnya sudah tercetak. |
+| `All labels must be printed and all RFID must be assigned before the PO session can be completed.` | Session belum boleh ditutup; cek `missing_steps`. |
+| `A session with printed labels cannot be cancelled automatically.` | Session tidak dapat dibatalkan karena label sudah tercetak. |
 
 ---
 
@@ -1194,8 +1309,10 @@ Tampilkan modal konfirmasi untuk:
 3. Jangan menganggap label tercetak hanya karena preview tampil; tunggu proses printer, lalu panggil `mark-printed`.
 4. Simpan buffer scan yang belum dikirim hanya di state lokal dan beri penanda jelas bahwa data belum tersimpan.
 5. Jika koneksi gagal saat scan, jangan otomatis mengirim ulang tanpa melihat hasil terakhir. Ambil `rfid-progress` atau detail session terlebih dahulu untuk menghindari kebingungan UID yang sebenarnya sudah berhasil tersimpan.
-6. Saat menerima `409`, lakukan refresh detail session sebelum menawarkan aksi ulang. Kondisi dapat berubah karena admin/browser lain.
-7. Jangan izinkan edit/hapus item yang sudah mempunyai assignment RFID di UI, walaupun backend juga akan menolaknya.
+6. Saat menerima `409`, lakukan refresh detail session sebelum menawarkan aksi ulang. Kondisi dapat berubah karena admin/browser lain. Bila respons menyertakan `missing_steps`, tampilkan langkah yang belum selesai.
+7. Jangan izinkan edit/hapus item yang sudah mempunyai assignment RFID **atau** label tercetak di UI, walaupun backend juga akan menolaknya.
+8. Jangan mengaktifkan tombol scan sebelum `all_labels_printed` bernilai `true`, kecuali item legacy sudah memiliki minimal satu assignment RFID.
+9. `po_pack_plans.label_printed_at` adalah penanda label tercetak. Jangan menyimpulkan label tercetak hanya dari `label_code` atau status job.
 
 ---
 
@@ -1205,7 +1322,7 @@ Tampilkan modal konfirmasi untuk:
 
 - [ ] Daftar produk aktif.
 - [ ] Form tambah/ubah produk.
-- [ ] Tampilkan SKU, nama, satuan, dan SOP katalog.
+- [ ] Tampilkan SKU, nama, satuan, dan konfigurasi repack katalog.
 
 ### Session PO
 
@@ -1213,13 +1330,14 @@ Tampilkan modal konfirmasi untuk:
 - [ ] Form buat session.
 - [ ] Detail session dengan tabel item.
 - [ ] Tombol tambah item selama session `active`.
+- [ ] Tombol **Cetak semua label** (batch) selama masih ada label belum tercetak.
 - [ ] Tombol complete hanya ketika semua item `printed`.
-- [ ] Tombol cancel dengan modal konfirmasi.
+- [ ] Tombol cancel dengan modal konfirmasi; nonaktifkan bila label sudah tercetak.
 
 ### Item PO
 
 - [ ] Pilih produk dari katalog.
-- [ ] Input total order dan SOP/minimum outbound.
+- [ ] Input total order; tampilkan minimum outbound dari katalog secara read-only.
 - [ ] Input expiry opsional.
 - [ ] Preview kebutuhan RFID sebelum submit.
 - [ ] Tabel progres `terpasang / dibutuhkan / tersisa`.
@@ -1230,15 +1348,16 @@ Tampilkan modal konfirmasi untuk:
 - [ ] Deduplikasi UID lokal.
 - [ ] Daftar UID berhasil dan gagal.
 - [ ] Informasi nomor paket hasil assignment.
-- [ ] Tombol lepas RFID sebelum label tercetak.
+- [ ] Tombol scan hanya aktif setelah semua label item tercetak (kecuali item legacy).
+- [ ] Tombol lepas RFID selama session `active`, dengan peringatan label harus dipindah ke tag pengganti.
 
 ### Label
 
-- [ ] Tombol buat print job hanya ketika RFID lengkap.
-- [ ] Halaman preview label.
+- [ ] Tombol batch **Cetak semua label** pada level session.
+- [ ] Halaman preview label generik (tanpa UID, nomor paket, kode label).
 - [ ] Integrasi browser print atau print bridge.
 - [ ] Tombol mark printed hanya setelah cetak sukses.
-- [ ] Tombol cetak ulang per paket.
+- [ ] Tombol cetak ulang per paket yang labelnya sudah tercetak.
 
 ---
 
@@ -1257,25 +1376,28 @@ Bagian berikut penting agar frontend tidak mengasumsikan fitur yang belum tersed
 ## 18. Skenario QA wajib untuk frontend
 
 1. Buat session `PO-2026-001`.
-2. Tambah susu 50 pack supplier dengan isi supplier 12 pcs dan SOP repack 5 pcs.
+2. Pastikan katalog susu memiliki isi supplier 12 pcs dan minimum outbound 5 pcs, lalu tambah 50 pack supplier.
 3. Pastikan UI menampilkan total 600 pcs dan kebutuhan 120 RFID.
-4. Scan 120 UID unik dan pastikan setiap UID mendapat nomor paket 1–120.
-5. Coba scan UID yang sama lagi; pastikan tampil error dan jumlah tidak bertambah.
-6. Buat print job dan pastikan 120 label memiliki SKU, expiry, UID, jumlah repack `5 pcs`, serta nomor paket 1–120 yang benar.
-7. Tandai job tercetak; pastikan item menjadi `printed`, tetapi session tetap `active`.
-8. Tambah item kedua pada session yang sama; pastikan berhasil.
-9. Coba complete session sebelum item kedua selesai; pastikan backend menolak.
-10. Selesaikan semua item, lalu complete session; pastikan UI berubah read-only.
-11. Coba tambah item setelah `completed`; pastikan UI menonaktifkan aksi dan backend menolak.
+4. Coba mulai scan sebelum label dicetak; pastikan backend menolak dengan `LABELS_NOT_PRINTED`.
+5. Cetak semua label lewat `POST /api/po-sessions/:sessionId/print-jobs`; pastikan hanya satu job berisi 120 label dengan urutan paket 1–120.
+6. Pastikan label generik hanya memuat nama produk, session, isi repack `5 pcs`, dan expiry — tanpa UID, nomor paket, atau kode label.
+7. Tandai job tercetak; pastikan semua pack plan mendapat `label_printed_at` dan item menjadi `labels_printed`, session tetap `active`.
+8. Tempel label lalu scan 120 UID unik; pastikan status item berubah menjadi `printed` saat RFID lengkap.
+9. Coba scan UID yang sama lagi; pastikan tampil error dan jumlah tidak bertambah.
+10. Tambah item kedua, cetak batch lagi; pastikan hanya label item baru yang tercetak, lalu scan item kedua.
+11. Coba complete sebelum item kedua lengkap; pastikan backend menolak dan `missing_steps` jelas.
+12. Lengkapi semua item, lalu complete session; pastikan UI berubah read-only dan downstream baru mengizinkan RFID.
+13. Coba tambah item setelah `completed`; pastikan UI menonaktifkan aksi dan backend menolak.
 
 ---
 
 ## 19. Ringkasan cepat untuk developer frontend
 
 ```text
-Produk → Session aktif → Tambah item → Hitung RFID → Scan RFID
-→ Buat print job → Cetak fisik → mark printed
-→ Tambah item lain bila ada → complete session manual
+Produk → Session aktif → Tambah semua item → Hitung RFID
+→ Cetak semua label (satu batch) → mark printed → tempel label ke RFID
+→ Scan RFID per item → Complete session manual
+→ Placement / relocation / opname / outbound / trash
 ```
 
 Jika ada perbedaan antara state frontend dan data backend, selalu gunakan hasil `GET /api/po-sessions/:sessionId` atau `GET /api/po-session-items/:itemId/rfid-progress` sebagai kondisi terbaru.

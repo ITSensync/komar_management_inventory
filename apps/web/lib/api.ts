@@ -76,12 +76,66 @@ export type Product = {
 };
 
 export type RfidTag = { id: number; rfid_number: string; status: string; created_at?: string };
+export type Rack = { id: string; code: string; name: string; description?: string | null; status: "active" | "inactive" | string; created_at?: string; updated_at?: string };
+export type PlacementItem = {
+  rfid_number: string;
+  rfid_tag_id: number;
+  pack_plan_id: string;
+  pack_number: number;
+  label_code?: string;
+  product_id: string;
+  sku: string;
+  product_name: string;
+  units: number;
+  base_unit: string;
+  expires_on?: string | null;
+  placement_status: string;
+  current_rack?: Rack | null;
+};
+export type TerminalMovementType = "outbound" | "trash";
+export type TerminalScanSession = {
+  id: string;
+  reader_code: string;
+  scan_type: "terminal_movement";
+  movement_type: TerminalMovementType;
+  status: string;
+  expires_at: string;
+};
+export type TerminalPreviewItem = PlacementItem & {
+  eligible: boolean;
+  error_code?: string;
+  message?: string;
+};
+export type TerminalPreview = {
+  movement_type: TerminalMovementType;
+  eligible: boolean;
+  total_requested: number;
+  total_eligible: number;
+  items: TerminalPreviewItem[];
+};
+export type InventoryMovementResponse = {
+  client_request_id: string;
+  movement_type: TerminalMovementType;
+  total_processed: number;
+  processed_at: string;
+  items: PlacementItem[];
+};
+export type PlacementResponse = {
+  client_request_id: string;
+  rack: Rack;
+  total_placed: number;
+  placed_at: string;
+  items: PlacementItem[];
+};
 export type PackPlan = {
   id: string;
   sequence_number: number;
   units: number;
   status: "pending_tag" | "tag_assigned" | "label_printed" | "cancelled" | string;
+  placement_status?: "unplaced" | "placed" | "outbound" | "trash" | string;
+  currentRack?: Rack | null;
   label_code?: string;
+  label_printed_at?: string | null;
   rfidTag?: RfidTag | null;
 };
 export type PoSessionItem = {
@@ -99,10 +153,19 @@ export type PoSessionItem = {
   expires_on?: string | null;
   notes?: string | null;
   required_rfid_count: number;
-  status: "pending_tags" | "ready_to_print" | "printed" | "cancelled" | string;
+  status: "pending_tags" | "labels_printed" | "ready_to_print" | "printed" | "cancelled" | string;
   packPlans?: PackPlan[];
 };
-export type LabelPrintJob = { id: string; status: "generated" | "printed" | "failed" | "cancelled" | string; format?: "pdf" | "zpl"; created_at?: string };
+export type LabelPrintJob = {
+  id: string;
+  status: "generated" | "printed" | "failed" | "cancelled" | string;
+  format?: "pdf" | "zpl";
+  job_type?: "initial" | "reprint" | string;
+  po_session_item_id?: string | null;
+  label_count?: number;
+  printed_at?: string | null;
+  created_at?: string;
+};
 export type PoSession = {
   id: string;
   session_number: string;
@@ -113,9 +176,25 @@ export type PoSession = {
   items?: PoSessionItem[];
   labelPrintJobs?: LabelPrintJob[];
 };
-export type RfidProgress = { po_session_item_id: string; required_rfid_count: number; assigned_rfid_count: number; remaining_rfid_count: number; status: string };
-export type ScanResult = { index: number; rfid_number: string; id?: number; pack_plan_id?: string; pack_number?: number; label_code?: string };
-export type ScanError = { index: number; rfid_number?: string; code: string; message: string };
-export type ScanResponse = { success: true; total_requested: number; total_assigned: number; total_errors: number; remaining_rfid_count: number; results: ScanResult[]; errors: ScanError[] };
-export type LabelSnapshot = { session_number: string; sku: string; product_name: string; base_unit: string; units: number; pack_number: number; expiry_date?: string | null; rfid_uid: string; label_code: string };
+export type RfidProgress = {
+  po_session_item_id: string;
+  required_rfid_count: number;
+  assigned_rfid_count: number;
+  remaining_rfid_count: number;
+  label_printed_count?: number;
+  all_labels_printed?: boolean;
+  status: string;
+};
+export type AdminReadiness = {
+  eligible: boolean;
+  assigned: boolean;
+  labels_printed: boolean;
+  item_printed: boolean;
+  session_completed: boolean;
+  missing_steps: string[];
+};
+export type ScanResult = { index?: number; rfid_number: string; id?: number; rfid_tag_id?: number; pack_plan_id?: string; pack_number?: number; label_code?: string; registered_now?: boolean; code?: string; eligible?: boolean; product_id?: string; sku?: string; product_name?: string; units?: number; base_unit?: string; expires_on?: string | null; placement_status?: string; current_rack?: Rack | null };
+export type ScanError = { index?: number; rfid_number?: string; code: string; message: string; session_number?: string; po_session_item_id?: string; product_name?: string; placement_status?: string; missing_steps?: string[] };
+export type ScanResponse = { success: boolean; total_requested: number; total_assigned: number; total_errors: number; remaining_rfid_count: number; labels_printed?: boolean; item_status?: string; results: ScanResult[]; errors: ScanError[] };
+export type LabelSnapshot = { session_number: string; sku: string; product_name: string; base_unit: string; units: number; pack_number: number; expiry_date?: string | null; rfid_uid: string | null; label_code: string };
 export type PrintJobDetail = LabelPrintJob & { items: Array<{ id?: string; label_snapshot: LabelSnapshot }> };

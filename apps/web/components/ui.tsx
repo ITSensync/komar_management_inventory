@@ -1,17 +1,24 @@
 "use client";
 
-import { Info, X } from "lucide-react";
+import { Check, Info, X } from "lucide-react";
 import { cloneElement, useId, useState, type ReactElement, type ReactNode } from "react";
 
 export function StatusBadge({ value }: { value: string }) {
-  const tone = value === "active" || value === "printed" || value === "completed" || value === "label_printed"
+  const tone = value === "active" || value === "printed" || value === "completed" || value === "label_printed" || value === "eligible" || value === "placed" || value === "stored" || value === "available" || value === "assigned"
     ? "border-teal-300/30 bg-teal-300/10 text-teal-100"
-    : value === "pending_tags" || value === "ready_to_print" || value === "generated"
+    : value === "pending_tags" || value === "labels_printed" || value === "ready_to_print" || value === "generated"
       ? "border-amber-300/30 bg-amber-300/10 text-amber-100"
-      : value === "cancelled" || value === "failed"
+      : value === "cancelled" || value === "failed" || value === "rejected" || value === "error"
         ? "border-red-300/30 bg-red-300/10 text-red-100"
         : "border-slate-600 bg-slate-800 text-slate-200";
-  return <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold ${tone}`}>{value.replaceAll("_", " ")}</span>;
+  const labels: Record<string, string> = {
+    active: "Aktif", printed: "Sudah dicetak", completed: "Selesai", label_printed: "Label tercetak",
+    eligible: "Siap diproses", placed: "Sudah ditempatkan", stored: "Tersimpan", pending_tags: "Menunggu RFID",
+    labels_printed: "Label siap · menunggu RFID", pending_tag: "Menunggu RFID", tag_assigned: "RFID terpasang",
+    ready_to_print: "RFID lengkap · siap dicetak", generated: "Label dibuat", cancelled: "Dibatalkan", failed: "Gagal",
+    rejected: "Ditolak", error: "Error", available: "Tersedia", assigned: "Terpasang", inactive: "Nonaktif",
+  };
+  return <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-bold ${tone}`}>{labels[value] ?? value.replaceAll("_", " ")}</span>;
 }
 
 export function ErrorList({ messages }: { messages: string[] }) {
@@ -25,6 +32,25 @@ export function ConfirmDialog({ title, description, confirmLabel, onConfirm, onC
 
 export function PageState({ children }: { children: ReactNode }) {
   return <div className="rounded-xl border border-slate-700 bg-slate-900/70 p-6 text-sm text-slate-400">{children}</div>;
+}
+
+export function WorkflowSteps({ current = 1 }: { current?: number }) {
+  const steps = ["Katalog", "Session PO", "Label", "RFID", "Selesai"];
+  return (
+    <ol aria-label="Alur kerja inventaris" className="grid gap-2 sm:grid-cols-5">
+      {steps.map((step, index) => {
+        const number = index + 1;
+        const done = number < current;
+        const active = number === current;
+        return (
+          <li key={step} className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-sm ${active ? "border-teal-300/50 bg-teal-300/10 font-bold text-teal-100" : done ? "border-emerald-200 bg-emerald-50 font-semibold text-emerald-700" : "border-slate-700 bg-slate-50 text-slate-400"}`}>
+            <span className={`grid size-6 shrink-0 place-items-center rounded-full text-xs font-black ${active ? "bg-teal-300 text-slate-950" : done ? "bg-emerald-500 text-white" : "bg-slate-200 text-slate-500"}`}>{done ? <Check size={14} /> : number}</span>
+            <span>{step}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
 }
 
 /**
@@ -83,6 +109,7 @@ export function Field({ label, hint, required = false, className = "", children 
         </label>
         <InfoHint text={hint} />
       </div>
+      <p className="mt-1 text-xs font-normal leading-5 text-slate-500">{hint}</p>
       {control}
     </div>
   );

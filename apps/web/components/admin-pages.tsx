@@ -6,10 +6,10 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Plus, RefreshCcw, Search, Trash2 } from "lucide-react";
 import { api, type ApiEnvelope, type PoSession, type Product, type RfidTag, messageFromError, normalizeUids } from "@/lib/api";
-import { ConfirmDialog, ErrorList, Field, InfoHint, PageState, StatusBadge } from "@/components/ui";
+import { ConfirmDialog, ErrorList, Field, InfoHint, PageState, StatusBadge, WorkflowSteps } from "@/components/ui";
 
-const card = "rounded-xl border border-slate-700 bg-slate-900/70 p-5 shadow-xl shadow-slate-950/10";
-const input = "mt-1.5 w-full rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 outline-none focus:border-teal-300";
+const card = "ui-card";
+const input = "ui-input";
 
 function Header({ title, description, action }: { title: string; description: string; action?: React.ReactNode }) {
   return <header className="mb-6 flex flex-wrap items-start justify-between gap-4"><div><h1 className="text-2xl font-black md:text-3xl">{title}</h1><p className="mt-2 text-sm text-slate-400">{description}</p></div>{action}</header>;
@@ -36,11 +36,11 @@ export function DashboardPage() {
   const activeItems = active.flatMap((session) => session.items ?? []);
   const rows = [
     ["Session aktif", active.length, "Masih dapat menerima item baru"],
-    ["Item perlu RFID", activeItems.filter((item) => item.status === "pending_tags").length, "Belum lengkap dipasangkan"],
-    ["Siap dicetak", activeItems.filter((item) => item.status === "ready_to_print").length, "RFID telah lengkap"],
+    ["Perlu scan RFID", activeItems.filter((item) => item.status === "pending_tags" || item.status === "labels_printed").length, "Cetak label dulu, lalu scan per item"],
+    ["Siap cetak label", activeItems.filter((item) => item.status === "ready_to_print").length, "RFID lengkap, label belum dicetak"],
     ["RFID tersedia", data.tags.filter((tag) => tag.status === "available").length, "Inventaris tag umum"],
   ];
-  return <><Header title="Pusat kendali PO & RFID" description="Ringkasan dihitung dari data API terbaru." action={<button onClick={() => void load()} className="inline-flex items-center gap-2 rounded-lg border border-slate-600 px-3 py-2 text-sm font-semibold hover:border-teal-300"><RefreshCcw size={16}/> Perbarui</button>}/><div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{rows.map(([label, value, hint]) => <section key={label as string} className={card}><p className="text-3xl font-black text-teal-200">{value}</p><p className="mt-2 font-semibold">{label}</p><p className="mt-1 text-xs text-slate-500">{hint}</p></section>)}</div><section className={`${card} mt-5`}><div className="flex items-center justify-between gap-4"><div><h2 className="font-bold">Session aktif terbaru</h2><p className="mt-1 text-sm text-slate-400">Masuk ke detail untuk mengatur order supplier, repack, RFID, dan label.</p></div><Link href="/app/admin/purchase-orders" className="text-sm font-bold text-teal-300">Lihat semua</Link></div><div className="mt-4 divide-y divide-slate-800">{active.slice(0, 5).map((session) => <Link key={session.id} href={`/app/admin/purchase-orders/${session.id}`} className="flex items-center justify-between gap-3 py-3 hover:text-teal-100"><span><strong className="font-mono">{session.session_number}</strong><span className="ml-3 text-sm text-slate-500">{session.reference_number || "Tanpa referensi"}</span></span><StatusBadge value={session.status}/></Link>)}{!active.length && <p className="py-4 text-sm text-slate-500">Belum ada session aktif.</p>}</div></section></>;
+  return <><Header title="Pusat kendali PO & RFID" description="Ikuti alur di bawah untuk menyiapkan paket, RFID, dan label." action={<button onClick={() => void load()} className="inline-flex items-center gap-2 rounded-lg border border-slate-600 px-3 py-2 text-sm font-semibold hover:border-teal-300"><RefreshCcw size={16}/> Perbarui</button>}/><section className={`${card} mb-5`}><WorkflowSteps current={2}/><p className="mt-4 text-sm text-slate-500">Mulai dari katalog produk, buat Session PO, cetak semua label, tempel ke RFID, scan per item, lalu selesaikan session.</p></section><div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{rows.map(([label, value, hint]) => <section key={label as string} className={card}><p className="text-3xl font-black text-teal-200">{value}</p><p className="mt-2 font-semibold">{label}</p><p className="mt-1 text-xs text-slate-500">{hint}</p></section>)}</div><section className={`${card} mt-5`}><div className="flex items-center justify-between gap-4"><div><h2 className="font-bold">Session aktif terbaru</h2><p className="mt-1 text-sm text-slate-400">Pilih session untuk melanjutkan item, RFID, dan label.</p></div><Link href="/app/admin/purchase-orders" className="text-sm font-bold text-teal-300">Lihat semua</Link></div><div className="mt-4 divide-y divide-slate-800">{active.slice(0, 5).map((session) => <Link key={session.id} href={`/app/admin/purchase-orders/${session.id}`} className="flex items-center justify-between gap-3 py-3 hover:text-teal-100"><span><strong className="font-mono">{session.session_number}</strong><span className="ml-3 text-sm text-slate-500">{session.reference_number || "Tanpa referensi"}</span></span><StatusBadge value={session.status}/></Link>)}{!active.length && <p className="py-4 text-sm text-slate-500">Belum ada session aktif. Buat session pertama untuk memulai.</p>}</div></section></>;
 }
 
 type ProductForm = { sku: string; name: string; base_unit: string; supplier_pack_units: string; supplier_pack_label: string; min_outbound_units: string; expiry_required: boolean; status: string };

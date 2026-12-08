@@ -15,10 +15,11 @@ Dashboard berjalan pada `http://localhost:3001`. Request browser ke `/api/*` dit
 
 - CRUD katalog produk.
 - Daftar, pembuatan, metadata, pembatalan, dan penyelesaian manual Session PO.
-- Tambah, ubah, dan hapus item sebelum RFID dipasangkan.
-- Buffer, deduplikasi, penyimpanan, progres, dan pelepasan scan RFID.
+- Tambah, ubah, dan hapus item sebelum label tercetak atau RFID dipasangkan.
+- Cetak semua label satu session dalam satu batch sebelum scan RFID.
+- Buffer, deduplikasi, penyimpanan, progres, dan pelepasan scan RFID (label-first).
 - Inventaris RFID umum.
-- Pembuatan preview label PDF/ZPL, browser print, konfirmasi hasil cetak, dan cetak ulang per paket.
+- Preview label generik PDF/ZPL, browser print, konfirmasi hasil cetak, dan cetak ulang per paket.
 
 ## Pemeriksaan
 
