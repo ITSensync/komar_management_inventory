@@ -22,6 +22,7 @@ const {
   packPlanIsComplete,
   planHasPrintedLabel,
   summarizePackPlans,
+  validateExpiryRequirement,
 } = require('../utils/poSessions');
 const { evaluateRfidEligibility } = require('../utils/rfidEligibility');
 const { recordRfidLifecycleEvent } = require('./rfidHistoryService');
@@ -122,6 +123,9 @@ async function addItem(sessionId, input) {
     const product = await Product.findByPk(normalized.data.product_id, { transaction });
     if (!product || product.status !== 'active') return failure(400, 'Product must be an active catalog product.');
 
+    const expiryErrors = validateExpiryRequirement(product, normalized.data.expires_on);
+    if (expiryErrors.length) return validationResult(expiryErrors);
+
     const calculation = calculateRepackPlan({
       orderedSupplierPackQuantity: normalized.data.ordered_supplier_pack_quantity,
       supplierPackUnits: product.supplier_pack_units,
@@ -189,6 +193,8 @@ async function updateItem(itemId, input) {
 
     const product = await Product.findByPk(normalized.data.product_id, { transaction });
     if (!product || product.status !== 'active') return failure(400, 'Product must be an active catalog product.');
+    const expiryErrors = validateExpiryRequirement(product, normalized.data.expires_on);
+    if (expiryErrors.length) return validationResult(expiryErrors);
     const calculation = calculateRepackPlan({
       orderedSupplierPackQuantity: normalized.data.ordered_supplier_pack_quantity,
       supplierPackUnits: product.supplier_pack_units,

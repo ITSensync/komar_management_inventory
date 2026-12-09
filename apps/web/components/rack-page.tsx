@@ -4,7 +4,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Pencil, RefreshCcw, Warehouse } from "lucide-react";
 import { api, type ApiEnvelope, type Rack, messageFromError } from "@/lib/api";
-import { ErrorList, Field, PageState, StatusBadge } from "@/components/ui";
+import { ErrorList, Field, PageState, StatusBadge, useToast } from "@/components/ui";
 
 const card = "ui-card";
 const input = "ui-input";
@@ -13,6 +13,7 @@ type RackForm = { code: string; name: string; description: string };
 const emptyForm = (): RackForm => ({ code: "", name: "", description: "" });
 
 export function RackPage() {
+  const toast = useToast();
   const [racks, setRacks] = useState<Rack[]>([]);
   const [form, setForm] = useState<RackForm>(emptyForm());
   const [editing, setEditing] = useState<Rack | null>(null);
@@ -55,8 +56,11 @@ export function RackPage() {
       });
       reset();
       await load();
+      toast.success(editing ? "Rak berhasil diperbarui." : "Rak berhasil dibuat.");
     } catch (saveError) {
-      setError(messageFromError(saveError));
+      const message = messageFromError(saveError);
+      setError(message);
+      toast.error(message);
     } finally {
       setSaving(false);
     }
@@ -73,9 +77,12 @@ export function RackPage() {
     setError("");
     try {
       await api(`/api/racks/${rack.id}`, { method: "PATCH", body: JSON.stringify({ status: rack.status === "active" ? "inactive" : "active" }) });
+      toast.success(`Rak ${rack.name} ${rack.status === "active" ? "dinonaktifkan" : "diaktifkan"}.`);
       await load();
     } catch (statusError) {
-      setError(messageFromError(statusError));
+      const message = messageFromError(statusError);
+      setError(message);
+      toast.error(message);
     } finally {
       setSaving(false);
     }

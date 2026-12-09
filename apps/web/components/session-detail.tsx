@@ -3,10 +3,10 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, Edit3, Plus, Printer, ScanLine, Trash2, Unlink } from "lucide-react";
 import { api, type ApiEnvelope, type LabelPrintJob, type PackPlan, type PoSession, type PoSessionItem, type Product, getRepackRequirement, messageFromError } from "@/lib/api";
-import { ConfirmDialog, ErrorList, Field, PageState, StatusBadge } from "@/components/ui";
+import { Alert, ConfirmDialog, ErrorList, Field, PageState, StatusBadge, useToast } from "@/components/ui";
 import { RealtimeRfidScanner } from "@/components/rfid-realtime-scanner";
 
 const card = "ui-card";
@@ -19,6 +19,8 @@ const planHasLabel = (plan: PackPlan) => Boolean(plan.label_printed_at || plan.s
 
 export function SessionDetailPage({ sessionId }: { sessionId: string }) {
   const router = useRouter();
+  const toast = useToast();
+  const expiryInputRef = useRef<HTMLInputElement>(null);
   const [session, setSession] = useState<PoSession | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [error, setError] = useState("");
@@ -28,7 +30,7 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
   const [editingItem, setEditingItem] = useState<PoSessionItem | null>(null);
   const [scanItem, setScanItem] = useState<PoSessionItem | null>(null);
   const [metadata, setMetadata] = useState({ reference_number: "", notes: "" });
-  const [confirm, setConfirm] = useState<{ title: string; description: string; label: string; action: () => Promise<void> } | null>(null);
+  const [confirm, setConfirm] = useState<{ title: string; description: string; label: string; success?: string; action: () => Promise<void> } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -54,6 +56,8 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
   const updateItem = <K extends keyof ItemForm>(key: K, value: ItemForm[K]) => setItemForm((current) => ({ ...current, [key]: value }));
   const selectedProduct = products.find((product) => product.id === itemForm.product_id);
   const requirement = selectedProduct ? getRepackRequirement(Number(itemForm.ordered_supplier_pack_quantity), selectedProduct.supplier_pack_units, selectedProduct.min_outbound_units) : null;
+  const expiryRequired = Boolean(selectedProduct?.expiry_required);
+  const expiryMissing = expiryRequired && !itemForm.expires_on;
   const startAdd = () => { setEditingItem(null); setItemForm(emptyItem()); };
   const startEdit = (item: PoSessionItem) => {
     setEditingItem(item);
@@ -72,6 +76,7 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
     try {
       await api(`/api/po-sessions/${session.id}`, { method: "PATCH", body: JSON.stringify({ reference_number: metadata.reference_number.trim() || null, notes: metadata.notes.trim() || null }) });
       await load();
+      toast.success("Metadata session berhasil disimpan.");
     } catch (saveError) {
       setError(messageFromError(saveError));
     } finally {
@@ -81,14 +86,25 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
 
   const saveItem = async (event: FormEvent) => {
     event.preventDefault();
-    if (!session || !selectedProduct || requirement === null) {
+    if (!session || !selectedProduct) {
+      setError("Pilih produk terlebih dahulu sebelum menambahkan item.");
+      return;
+    }
+    if (expiryMissing) {
+      setError(`Produk ${selectedProduct.name} mewajibkan tanggal expiry. Isi tanggal kedaluwarsa sebelum menambahkan produk ini.`);
+      expiryInputRef.current?.focus();
+      return;
+    }
+    if (requirement === null) {
       setError("Jumlah pack supplier × isi kemasan harus habis dibagi ukuran repack produk.");
       return;
     }
     setPending(true);
+    setError("");
     try {
       const payload = { product_id: itemForm.product_id, ordered_supplier_pack_quantity: Number(itemForm.ordered_supplier_pack_quantity), expires_on: itemForm.expires_on || null, notes: itemForm.notes.trim() || null };
       await api(editingItem ? `/api/po-session-items/${editingItem.id}` : `/api/po-sessions/${session.id}/items`, { method: editingItem ? "PATCH" : "POST", body: JSON.stringify(payload) });
+      toast.success(editingItem ? "Perubahan item berhasil disimpan." : "Item berhasil ditambahkan ke session.");
       startAdd();
       await load();
     } catch (saveError) {
@@ -100,13 +116,17 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
 
   const runConfirm = async () => {
     if (!confirm) return;
+    const successMessage = confirm.success ?? "Aksi berhasil diproses.";
     setPending(true);
     try {
       await confirm.action();
       setConfirm(null);
       await load();
+      toast.success(successMessage);
     } catch (actionError) {
-      setError(messageFromError(actionError));
+      const message = messageFromError(actionError);
+      setError(message);
+      toast.error(message);
       setConfirm(null);
     } finally {
       setPending(false);
@@ -119,9 +139,12 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
     setPending(true);
     try {
       const result = await api<ApiEnvelope<LabelPrintJob>>(`/api/po-sessions/${sessionId}/print-jobs`, { method: "POST", body: JSON.stringify({ format: "pdf" }) });
+      toast.success("Print job label berhasil dibuat.");
       openPrintJob(result.data);
     } catch (printError) {
-      setError(messageFromError(printError));
+      const message = messageFromError(printError);
+      setError(message);
+      toast.error(message);
       setPending(false);
     }
   };
@@ -130,9 +153,12 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
     setPending(true);
     try {
       const result = await api<ApiEnvelope<LabelPrintJob>>(`/api/po-session-items/${item.id}/print-jobs`, { method: "POST", body: JSON.stringify({ format: "pdf" }) });
+      toast.success("Print job label berhasil dibuat.");
       openPrintJob(result.data);
     } catch (printError) {
-      setError(messageFromError(printError));
+      const message = messageFromError(printError);
+      setError(message);
+      toast.error(message);
       setPending(false);
     }
   };
@@ -141,9 +167,12 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
     setPending(true);
     try {
       const result = await api<ApiEnvelope<LabelPrintJob>>(`/api/po-pack-plans/${plan.id}/reprint`, { method: "POST", body: JSON.stringify({ format: "pdf" }) });
+      toast.success("Print job cetak ulang berhasil dibuat.");
       openPrintJob(result.data);
     } catch (printError) {
-      setError(messageFromError(printError));
+      const message = messageFromError(printError);
+      setError(message);
+      toast.error(message);
       setPending(false);
     }
   };
@@ -220,20 +249,20 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
             </button>
             <button
               disabled={!allPrinted || pending}
-              onClick={() => setConfirm({ title: "Selesaikan session?", description: "Session selesai bersifat read-only. Pastikan semua label sudah dicetak dan seluruh RFID sudah discan.", label: "Selesaikan session", action: () => api(`/api/po-sessions/${session.id}/complete`, { method: "POST" }) })}
+              onClick={() => setConfirm({ title: "Selesaikan session?", description: "Session selesai bersifat read-only. Pastikan semua label sudah dicetak dan seluruh RFID sudah discan.", label: "Selesaikan session", success: "Session berhasil diselesaikan.", action: () => api(`/api/po-sessions/${session.id}/complete`, { method: "POST" }) })}
               className="rounded-lg bg-teal-300 px-4 py-2 text-sm font-bold text-slate-950 disabled:cursor-not-allowed disabled:opacity-40"
             >
               Selesaikan session
             </button>
             <button
               disabled={pending}
-              onClick={() => setConfirm({ title: "Batalkan session?", description: "Session yang sudah memiliki label tercetak tidak dapat dibatalkan otomatis oleh server.", label: "Batalkan session", action: () => api(`/api/po-sessions/${session.id}/cancel`, { method: "POST" }) })}
+              onClick={() => setConfirm({ title: "Batalkan session?", description: "Session yang sudah memiliki label tercetak tidak dapat dibatalkan otomatis oleh server.", label: "Batalkan session", success: "Session berhasil dibatalkan.", action: () => api(`/api/po-sessions/${session.id}/cancel`, { method: "POST" }) })}
               className="rounded-lg border border-red-300/50 px-4 py-2 text-sm font-bold text-red-100 disabled:opacity-50"
             >
               Batalkan session
             </button>
           </div>}
-          {!allPrinted && active && <p className="mt-3 text-xs text-amber-200">Belum dapat diselesaikan: semua item harus printed.</p>}
+          {!allPrinted && active && <Alert variant="warning" className="mt-3">Belum dapat diselesaikan: semua item harus printed.</Alert>}
         </div>
       </section>
 
@@ -249,7 +278,7 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
           <Field label="Produk" required hint="Pilih produk aktif dari katalog. Saat dipilih, ukuran repack otomatis terisi mengikuti pengaturan produk.">
             <select required value={itemForm.product_id} onChange={(event) => updateItem("product_id", event.target.value)} className={input}>
               <option value="">Pilih produk aktif</option>
-              {products.filter((product) => product.status === "active" || product.id === itemForm.product_id).map((product) => <option key={product.id} value={product.id}>{product.sku} — {product.name}</option>)}
+              {products.filter((product) => product.status === "active" || product.id === itemForm.product_id).map((product) => <option key={product.id} value={product.id}>{product.sku} — {product.name}{product.expiry_required ? " · expiry wajib" : ""}</option>)}
             </select>
           </Field>
           <Field label="Jumlah pack supplier" required hint="Jumlah kemasan yang dipesan dari supplier, bukan jumlah pcs. Total pcs dihitung otomatis dari isi kemasan supplier.">
@@ -259,8 +288,24 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
             <p className="text-xs text-slate-400">Isi kemasan supplier</p>
             <p className="mt-1 font-bold text-teal-100">{selectedProduct ? `${selectedProduct.supplier_pack_units} ${selectedProduct.base_unit} / ${selectedProduct.supplier_pack_label || "pack"}` : "Pilih produk terlebih dahulu"}</p>
           </div>
-          <Field label="Expiry (opsional)" hint="Tanggal kedaluwarsa batch ini. Wajib diisi bila katalog produk menandai expiry sebagai wajib. Pilih lewat kalender.">
-            <input type="date" value={itemForm.expires_on} onChange={(event) => updateItem("expires_on", event.target.value)} placeholder="dd/mm/yyyy" className={input} />
+          <Field
+            label={expiryRequired ? "Expiry (wajib)" : "Expiry (opsional)"}
+            required={expiryRequired}
+            invalid={expiryMissing}
+            hint={expiryRequired
+              ? "Produk ini mewajibkan tanggal kedaluwarsa batch. Item tidak dapat ditambahkan sebelum tanggal diisi."
+              : "Tanggal kedaluwarsa batch ini. Boleh dikosongkan bila produk tidak mewajibkan expiry."}
+          >
+            <input
+              ref={expiryInputRef}
+              type="date"
+              required={expiryRequired}
+              aria-invalid={expiryMissing}
+              value={itemForm.expires_on}
+              onChange={(event) => updateItem("expires_on", event.target.value)}
+              placeholder="dd/mm/yyyy"
+              className={`${input} ${expiryMissing ? "border-red-500 ring-2 ring-red-200" : ""}`}
+            />
           </Field>
           <Field label="Catatan item" className="block text-sm font-semibold md:col-span-2" hint="Catatan khusus untuk item ini, misalnya nomor batch atau lokasi rak. Boleh dikosongkan.">
             <input value={itemForm.notes} onChange={(event) => updateItem("notes", event.target.value)} placeholder="Contoh: Batch A, simpan di rak dingin" className={input} />
@@ -269,9 +314,10 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
             {requirement && selectedProduct ? <div className="space-y-1 text-teal-100">
               <p>{itemForm.ordered_supplier_pack_quantity} {selectedProduct.supplier_pack_label || "pack"} × {selectedProduct.supplier_pack_units} {selectedProduct.base_unit} = <strong>{requirement.totalPcs} {selectedProduct.base_unit}</strong> total</p>
               <p>{requirement.totalPcs} {selectedProduct.base_unit} ÷ {selectedProduct.min_outbound_units} {selectedProduct.base_unit} per repack = <strong>{requirement.requiredRfid} RFID diperlukan</strong></p>
-            </div> : <span className="text-amber-200">Jumlah pack supplier × isi kemasan harus habis dibagi ukuran repack.</span>}
+            </div> : <Alert variant="warning">Jumlah pack supplier × isi kemasan harus habis dibagi ukuran repack.</Alert>}
           </div>
           <div className="md:col-span-2">
+            {expiryMissing && <Alert variant="warning" className="mb-3">Tanggal expiry wajib diisi untuk produk <strong>{selectedProduct?.name}</strong>. Item belum bisa ditambahkan sebelum tanggal diisi.</Alert>}
             <button disabled={pending || requirement === null} className="inline-flex items-center gap-2 rounded-lg bg-teal-300 px-4 py-2 text-sm font-bold text-slate-950 disabled:opacity-50">
               <Plus size={16} />{editingItem ? "Simpan item" : "Tambah barang"}
             </button>
@@ -295,10 +341,10 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
           active={active}
           pending={pending}
           onEdit={() => startEdit(item)}
-          onDelete={() => setConfirm({ title: "Hapus item?", description: "Item yang belum memiliki RFID dan label akan dihapus beserta pack plan kosongnya.", label: "Hapus item", action: () => api(`/api/po-session-items/${item.id}`, { method: "DELETE" }) })}
+          onDelete={() => setConfirm({ title: "Hapus item?", description: "Item yang belum memiliki RFID dan label akan dihapus beserta pack plan kosongnya.", label: "Hapus item", success: "Item berhasil dihapus.", action: () => api(`/api/po-session-items/${item.id}`, { method: "DELETE" }) })}
           onScan={() => setScanItem(item)}
           onPrint={() => void createItemPrintJob(item)}
-          onRelease={(plan) => setConfirm({ title: "Lepas RFID?", description: `UID ${plan.rfidTag?.rfid_number ?? "—"} pada paket ${plan.sequence_number} akan kembali available. Label yang sudah tercetak tetap menempel pada paket dan perlu dipindahkan ke tag pengganti.`, label: "Lepas RFID", action: () => api(`/api/po-pack-plans/${plan.id}/rfid`, { method: "DELETE" }) })}
+          onRelease={(plan) => setConfirm({ title: "Lepas RFID?", description: `UID ${plan.rfidTag?.rfid_number ?? "—"} pada paket ${plan.sequence_number} akan kembali available. Label yang sudah tercetak tetap menempel pada paket dan perlu dipindahkan ke tag pengganti.`, label: "Lepas RFID", success: "RFID berhasil dilepas dari paket.", action: () => api(`/api/po-pack-plans/${plan.id}/rfid`, { method: "DELETE" }) })}
           onReprint={(plan) => void reprint(plan)}
         />)}
         {!items.length && <p className="text-sm text-slate-500">Belum ada item. Tambahkan barang selama session masih aktif.</p>}

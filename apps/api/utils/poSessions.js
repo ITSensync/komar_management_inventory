@@ -186,6 +186,12 @@ function normalizeOptionalDate(value, field, errors) {
   return value;
 }
 
+function validateExpiryRequirement(product, expiresOn) {
+  if (!product || !product.expiry_required) return [];
+  if (expiresOn) return [];
+  return [{ field: 'expires_on', message: 'This product requires an expiry date before it can be added to a PO session.' }];
+}
+
 module.exports = {
   activePackPlans,
   calculateRepackPlan,
@@ -196,4 +202,5 @@ module.exports = {
   packPlanIsComplete,
   planHasPrintedLabel,
   summarizePackPlans,
+  validateExpiryRequirement,
 };

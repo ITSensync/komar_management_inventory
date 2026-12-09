@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Eye, PackageCheck, Play, RefreshCcw, ScanLine, Send, Square, Trash2, Wifi } from "lucide-react";
 import { api, ApiError, type ApiEnvelope, type InventoryMovementResponse, type ScanResult, type TerminalMovementType, type TerminalPreview, type TerminalScanSession } from "@/lib/api";
-import { ErrorList, PageState, StatusBadge } from "@/components/ui";
+import { Alert, ErrorList, PageState, StatusBadge, useToast } from "@/components/ui";
 
 const card = "ui-card";
 
@@ -80,6 +80,7 @@ function scanItemFromResult(result: ScanResult) {
 }
 
 export function TerminalMovementPage() {
+  const toast = useToast();
   const [movementType, setMovementType] = useState<TerminalMovementType>("outbound");
   const [session, setSession] = useState<TerminalScanSession | null>(null);
   const [readerState, setReaderState] = useState("Reader belum dimulai");
@@ -166,7 +167,9 @@ export function TerminalMovementPage() {
           socket.send(JSON.stringify({ type: "subscribe", scan_session_id: result.data.id }));
           setReaderState("Menunggu UID dari readerâ€¦");
         } catch (startError) {
-          setError(friendlyMovementError(startError));
+          const message = friendlyMovementError(startError);
+          setError(message);
+          toast.error(message);
           setReaderState("Reader tidak siap");
           socket.close();
         } finally {
@@ -214,7 +217,9 @@ export function TerminalMovementPage() {
       };
       socket.onerror = () => {
         setPending(false);
-        setError("Koneksi WebSocket ke backend gagal. Periksa URL API dan koneksi Orange Pi.");
+        const message = "Koneksi WebSocket ke backend gagal. Periksa URL API dan koneksi Orange Pi.";
+        setError(message);
+        toast.error(message);
       };
       socket.onclose = () => {
         if (!stoppingRef.current && scanSessionRef.current) setReaderState("Koneksi reader terputus");
@@ -222,7 +227,9 @@ export function TerminalMovementPage() {
       };
     } catch (startError) {
       setPending(false);
-      setError(friendlyMovementMessage(undefined, startError instanceof Error ? startError.message : "Reader tidak dapat dimulai."));
+      const message = friendlyMovementMessage(undefined, startError instanceof Error ? startError.message : "Reader tidak dapat dimulai.");
+      setError(message);
+      toast.error(message);
     }
   };
 
@@ -241,7 +248,9 @@ export function TerminalMovementPage() {
       });
       setPreview(result.data);
     } catch (previewError) {
-      setError(friendlyMovementError(previewError));
+      const message = friendlyMovementError(previewError);
+      setError(message);
+      toast.error(message);
     } finally {
       setPending(false);
     }
@@ -266,9 +275,12 @@ export function TerminalMovementPage() {
       setPreview(null);
       setScanned({});
       setRejected([]);
+      toast.success(`${movementLabel(movementType)} berhasil: ${result.data.total_processed} paket diproses.`);
       await stopReader();
     } catch (submitError) {
-      setError(friendlyMovementError(submitError));
+      const message = friendlyMovementError(submitError);
+      setError(message);
+      toast.error(message);
     } finally {
       setPending(false);
     }
@@ -297,8 +309,8 @@ export function TerminalMovementPage() {
     <ErrorList messages={error ? [error] : []}/>
     <div className="mt-5 grid gap-5 xl:grid-cols-[.72fr_1.28fr]">
       <section className={card}><h2 className="font-bold">1. Pilih proses dan scan</h2><MovementSelector value={movementType} disabled={isReading || pending} onChange={(value) => { setMovementType(value); setPreview(null); }} /><p className="mt-4 text-sm leading-6 text-slate-400">Scan semua paket yang akan diproses menggunakan reader yang sama seperti session PO. UID duplikat otomatis diabaikan oleh backend.</p><div className="mt-5 flex flex-wrap gap-3">{!isReading ? <button type="button" disabled={pending} onClick={() => void startReader()} className="inline-flex items-center gap-2 rounded-lg bg-teal-300 px-4 py-2 text-sm font-bold text-slate-950 disabled:opacity-50"><Play size={16}/> Mulai reader</button> : <button type="button" disabled={pending} onClick={() => void stopReader()} className="inline-flex items-center gap-2 rounded-lg border border-amber-300/50 px-4 py-2 text-sm font-bold text-amber-100 disabled:opacity-50"><Square size={15}/> Stop reader</button>}<button type="button" disabled={pending || isReading || !scannedItems.length} onClick={() => void previewMovement()} className="inline-flex items-center gap-2 rounded-lg border border-teal-300/50 px-4 py-2 text-sm font-bold text-teal-100 disabled:opacity-50"><Eye size={16}/> Preview produk</button></div>{session && <p className="mt-4 font-mono text-xs text-slate-500">scan session: {session.id}</p>}<div className="mt-5 grid grid-cols-2 gap-3"><div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">RFID valid</p><p className="mt-1 text-2xl font-black text-teal-200">{scannedItems.length}</p></div><div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">RFID ditolak</p><p className="mt-1 text-2xl font-black text-red-200">{rejected.length}</p></div></div></section>
-      <section className={`${card} p-0`}><div className="flex items-center justify-between border-b border-slate-700 p-5"><div><h2 className="font-bold">RFID terbaca</h2><p className="mt-1 text-sm text-slate-400">Produk akan tampil segera setelah UID dinyatakan eligible.</p></div><ScanLine size={20} className="text-teal-300"/></div>{scannedItems.length === 0 ? <PageState>Belum ada RFID valid. Mulai reader lalu dekatkan paket.</PageState> : <div className="divide-y divide-slate-800">{scannedItems.map((item) => <div key={item.rfid_number} className="p-4"><div className="flex items-start justify-between gap-3"><div><p className="font-bold">{item.product_name}</p><p className="mt-1 text-xs text-slate-400">{item.sku} · {item.units ?? "-"} {item.base_unit ?? "pcs"} · Paket #{item.pack_number ?? "-"}</p><p className="mt-1 font-mono text-xs text-teal-100">{item.rfid_number}</p></div><button type="button" onClick={() => removeScanned(item.rfid_number)} className="rounded border border-slate-600 p-1.5 text-slate-400 hover:text-red-200" title="Hapus dari daftar preview"><Trash2 size={14}/></button></div><div className="mt-2 flex flex-wrap gap-2 text-xs"><StatusBadge value={item.placement_status || "placed"}/>{item.current_rack && <span className="rounded-full border border-slate-600 px-2 py-0.5 text-slate-300">Rak {item.current_rack.code}</span>}</div></div>)}</div>}{rejected.length > 0 && <div className="border-t border-red-300/20 bg-red-300/5 p-4"><p className="text-sm font-bold text-red-100">UID ditolak</p><ul className="mt-2 space-y-1 text-xs text-red-100">{rejected.map((item, index) => <li key={`${item.rfid_number}-${item.code}-${index}`}><span className="font-mono">{item.rfid_number}</span>: {item.message}</li>)}</ul></div>}</section>
+      <section className={`${card} p-0`}><div className="flex items-center justify-between border-b border-slate-700 p-5"><div><h2 className="font-bold">RFID terbaca</h2><p className="mt-1 text-sm text-slate-400">Produk akan tampil segera setelah UID dinyatakan eligible.</p></div><ScanLine size={20} className="text-teal-300"/></div>{scannedItems.length === 0 ? <PageState>Belum ada RFID valid. Mulai reader lalu dekatkan paket.</PageState> : <div className="divide-y divide-slate-800">{scannedItems.map((item) => <div key={item.rfid_number} className="p-4"><div className="flex items-start justify-between gap-3"><div><p className="font-bold">{item.product_name}</p><p className="mt-1 text-xs text-slate-400">{item.sku} · {item.units ?? "-"} {item.base_unit ?? "pcs"} · Paket #{item.pack_number ?? "-"}</p><p className="mt-1 font-mono text-xs text-teal-100">{item.rfid_number}</p></div><button type="button" onClick={() => removeScanned(item.rfid_number)} className="rounded border border-slate-600 p-1.5 text-slate-400 hover:text-red-200" title="Hapus dari daftar preview"><Trash2 size={14}/></button></div><div className="mt-2 flex flex-wrap gap-2 text-xs"><StatusBadge value={item.placement_status || "placed"}/>{item.current_rack && <span className="rounded-full border border-slate-600 px-2 py-0.5 text-slate-300">Rak {item.current_rack.code}</span>}</div></div>)}</div>}{rejected.length > 0 && <Alert variant="error" title="UID ditolak" className="m-4"><ul className="mt-2 space-y-1 text-xs font-medium">{rejected.map((item, index) => <li key={`${item.rfid_number}-${item.code}-${index}`}><span className="font-mono">{item.rfid_number}</span>: {item.message}</li>)}</ul></Alert>}</section>
     </div>
-    {preview && <section className={`${card} mt-5`}><div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-bold">2. Preview {actionLabel}</h2><p className="mt-1 text-sm text-slate-400">Belum ada perubahan inventory. Semua item harus valid sebelum submit.</p></div><StatusBadge value={preview.eligible ? "eligible" : "rejected"}/></div><div className="mt-4 overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="border-y border-slate-700 bg-slate-800/60 text-xs uppercase text-slate-400"><tr><th className="p-3">RFID</th><th className="p-3">Produk</th><th className="p-3">Paket</th><th className="p-3">Rak</th><th className="p-3">Status</th></tr></thead><tbody>{preview.items.map((item) => <tr key={item.rfid_number} className="border-b border-slate-800"><td className="p-3 font-mono text-xs">{item.rfid_number}</td><td className="p-3"><p className="font-semibold">{item.product_name}</p><p className="text-xs text-slate-500">{item.sku}</p></td><td className="p-3">#{item.pack_number} · {item.units} {item.base_unit}</td><td className="p-3">{item.current_rack?.code || "-"}</td><td className="p-3">{item.eligible ? <StatusBadge value="eligible"/> : <div><StatusBadge value="rejected"/><p className="mt-1 max-w-xs text-xs text-red-200">{friendlyMovementMessage(item.error_code, item.message)}</p></div>}</td></tr>)}</tbody></table></div><div className="mt-5 flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-slate-400">{preview.total_eligible} dari {preview.total_requested} RFID siap diproses.</p><button type="button" disabled={pending || !preview.eligible} onClick={() => void submitMovement()} className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-bold disabled:opacity-50 ${movementType === "trash" ? "bg-red-300 text-slate-950" : "bg-teal-300 text-slate-950"}`}><Send size={16}/> Submit {actionLabel}</button></div></section>}
+    {preview && <section className={`${card} mt-5`}><div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-bold">2. Preview {actionLabel}</h2><p className="mt-1 text-sm text-slate-400">Belum ada perubahan inventory. Semua item harus valid sebelum submit.</p></div><StatusBadge value={preview.eligible ? "eligible" : "rejected"}/></div><div className="mt-4 overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="border-y border-slate-700 bg-slate-800/60 text-xs uppercase text-slate-400"><tr><th className="p-3">RFID</th><th className="p-3">Produk</th><th className="p-3">Paket</th><th className="p-3">Rak</th><th className="p-3">Status</th></tr></thead><tbody>{preview.items.map((item) => <tr key={item.rfid_number} className="border-b border-slate-800"><td className="p-3 font-mono text-xs">{item.rfid_number}</td><td className="p-3"><p className="font-semibold">{item.product_name}</p><p className="text-xs text-slate-500">{item.sku}</p></td><td className="p-3">#{item.pack_number} · {item.units} {item.base_unit}</td><td className="p-3">{item.current_rack?.code || "-"}</td><td className="p-3">{item.eligible ? <StatusBadge value="eligible"/> : <div><StatusBadge value="rejected"/><p className="mt-1 max-w-xs text-xs text-red-200">{friendlyMovementMessage(item.error_code, item.message)}</p></div>}</td></tr>)}</tbody></table></div><div className="mt-5 flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-slate-400">{preview.total_eligible} dari {preview.total_requested} RFID siap diproses.</p><button type="button" disabled={pending || !preview.eligible} onClick={() => void submitMovement()} className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-bold disabled:opacity-50 ${movementType === "trash" ? "bg-red-600 text-white" : "bg-teal-300 text-slate-950"}`}><Send size={16}/> Submit {actionLabel}</button></div></section>}
   </div>;
 }

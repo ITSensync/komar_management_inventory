@@ -993,6 +993,7 @@ components:
           format: date
           nullable: true
           example: '2026-12-31'
+          description: Tanggal kedaluwarsa batch. Wajib diisi bila produk katalog menetapkan `expiry_required: true`; jika kosong, permintaan ditolak dengan error pada field `expires_on`.
         notes:
           type: string
           nullable: true

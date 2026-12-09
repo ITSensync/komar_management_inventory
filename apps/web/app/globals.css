@@ -29,22 +29,26 @@ button { cursor: pointer; }
 [class~="text-slate-400"] { color: #64748b !important; }
 [class~="text-slate-500"] { color: #7b8ba0 !important; }
 [class~="text-slate-950"] { color: #172033 !important; }
-[class~="text-teal-100"], [class~="text-teal-200"] { color: #087f78 !important; }
-[class~="text-teal-300"] { color: #087f78 !important; }
+[class~="text-teal-100"], [class~="text-teal-200"] { color: #0f766e !important; }
+[class~="text-teal-300"] { color: #0f766e !important; }
 [class~="bg-teal-300"] { background-color: #5eead4 !important; }
 [class~="border-teal-300/50"] { border-color: rgb(15 159 148 / .55) !important; }
 [class~="border-teal-300/30"], [class~="border-teal-300/20"] { border-color: rgb(15 159 148 / .28) !important; }
 [class~="bg-teal-300/10"], [class~="bg-teal-300/5"] { background-color: rgb(20 184 166 / .10) !important; }
-[class~="text-amber-100"] { color: #92400e !important; }
-[class~="bg-amber-300/10"] { background-color: #fffbeb !important; }
-[class~="border-amber-300/30"], [class~="border-amber-300/50"] { border-color: #fbbf24 !important; }
-[class~="text-red-100"], [class~="text-red-200"] { color: #b42318 !important; }
-[class~="bg-red-300/10"], [class~="bg-red-300/5"] { background-color: #fff1f2 !important; }
-[class~="border-red-300/30"], [class~="border-red-300/40"] { border-color: #fda4af !important; }
-[class~="text-emerald-100"], [class~="text-emerald-200"] { color: #047857 !important; }
+[class~="text-amber-100"], [class~="text-amber-200"], [class~="text-amber-300"] { color: #92400e !important; }
+[class~="bg-amber-300/10"], [class~="bg-amber-300/20"] { background-color: #fffbeb !important; }
+[class~="border-amber-300/30"], [class~="border-amber-300/40"], [class~="border-amber-300/50"] { border-color: #fbbf24 !important; }
+[class~="text-red-100"], [class~="text-red-200"], [class~="text-red-300"] { color: #b42318 !important; }
+[class~="bg-red-300/10"], [class~="bg-red-300/5"], [class~="bg-red-300/20"] { background-color: #fff1f2 !important; }
+[class~="border-red-300/20"], [class~="border-red-300/30"], [class~="border-red-300/40"], [class~="border-red-300/50"] { border-color: #fda4af !important; }
+[class~="text-emerald-100"], [class~="text-emerald-200"], [class~="text-emerald-300"] { color: #047857 !important; }
 [class~="bg-emerald-300/10"] { background-color: #ecfdf5 !important; }
 [class~="border-emerald-300/40"] { border-color: #6ee7b7 !important; }
 [class~="divide-slate-800"] > :not([hidden]) ~ :not([hidden]) { border-color: #e5ebf0 !important; }
+/* Light-mode guarantees for explicit text colors that are not part of the legacy map. */
+.text-white { color: #ffffff !important; }
+.bg-red-600 { background-color: #dc2626 !important; }
+.bg-emerald-600 { background-color: #059669 !important; }
 
 :where(.ui-card) { border: 1px solid var(--line); border-radius: 1rem; background: var(--panel); padding: 1.25rem; box-shadow: 0 12px 30px rgb(35 62 84 / .06); }
 .ui-input { margin-top: .375rem; width: 100%; border: 1px solid #c5d2de; border-radius: .75rem; background: #fff; padding: .625rem .75rem; color: var(--ink); outline: none; }

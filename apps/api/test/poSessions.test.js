@@ -7,6 +7,7 @@ const {
   normalizePoSessionItem,
   packPlanIsComplete,
   summarizePackPlans,
+  validateExpiryRequirement,
 } = require('../utils/poSessions');
 
 test('normalizes a PO session number and optional session fields', () => {
@@ -64,6 +65,17 @@ test('rejects min_outbound_units on PO item because it comes from the product ca
 
   assert.equal(result.errors[0].field, 'min_outbound_units');
   assert.match(result.errors[0].message, /not allowed/i);
+});
+
+test('requires an expiry date when the catalog product mandates it', () => {
+  assert.deepEqual(validateExpiryRequirement({ expiry_required: true }, '2026-12-31'), []);
+
+  const missing = validateExpiryRequirement({ expiry_required: true }, null);
+  assert.equal(missing.length, 1);
+  assert.equal(missing[0].field, 'expires_on');
+
+  assert.deepEqual(validateExpiryRequirement({ expiry_required: false }, null), []);
+  assert.deepEqual(validateExpiryRequirement(null, null), []);
 });
 
 test('derives item status from labels-first and legacy pack plan states', () => {

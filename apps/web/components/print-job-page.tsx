@@ -5,9 +5,10 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, Printer, RefreshCcw } from "lucide-react";
 import { api, type ApiEnvelope, type PrintJobDetail, messageFromError } from "@/lib/api";
-import { ConfirmDialog, ErrorList, PageState, StatusBadge } from "@/components/ui";
+import { Alert, ConfirmDialog, ErrorList, PageState, StatusBadge, useToast } from "@/components/ui";
 
 export function PrintJobPage({ printJobId, sessionId }: { printJobId: string; sessionId?: string }) {
+  const toast = useToast();
   const [job, setJob] = useState<PrintJobDetail | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -36,8 +37,11 @@ export function PrintJobPage({ printJobId, sessionId }: { printJobId: string; se
       await api(`/api/print-jobs/${printJobId}/mark-printed`, { method: "POST" });
       setConfirm(false);
       await load();
+      toast.success("Label berhasil ditandai sudah dicetak.");
     } catch (markError) {
-      setError(messageFromError(markError));
+      const message = messageFromError(markError);
+      setError(message);
+      toast.error(message);
       setConfirm(false);
     } finally {
       setPending(false);
@@ -72,8 +76,8 @@ export function PrintJobPage({ printJobId, sessionId }: { printJobId: string; se
       </>}
       <button onClick={() => void load()} className="inline-flex items-center gap-2 rounded-lg border border-slate-600 px-3 py-2 text-sm"><RefreshCcw size={16}/> Perbarui status</button>
     </div>
-    {job.status === "generated" && <p className="no-print mt-4 rounded-lg border border-amber-300/30 bg-amber-300/10 p-3 text-sm text-amber-100">Jangan tandai printed sebelum printer fisik benar-benar berhasil mencetak semua label.</p>}
-    {job.status === "printed" && <p className="no-print mt-4 rounded-lg border border-teal-300/30 bg-teal-300/10 p-3 text-sm text-teal-100">Label siap ditempel ke RFID. Setelah semua label ditempel, kembali ke session dan scan RFID per item. Session baru bisa diselesaikan setelah seluruh RFID terpasang.</p>}
+    {job.status === "generated" && <Alert variant="warning" className="no-print mt-4">Jangan tandai printed sebelum printer fisik benar-benar berhasil mencetak semua label.</Alert>}
+    {job.status === "printed" && <Alert variant="success" className="no-print mt-4">Label siap ditempel ke RFID. Setelah semua label ditempel, kembali ke session dan scan RFID per item. Session baru bisa diselesaikan setelah seluruh RFID terpasang.</Alert>}
     <section className="print-labels mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
       {job.items.map(({ label_snapshot: label }, index) => <article key={`${label.label_code}-${index}`} className="print-card rounded-xl border border-slate-600 bg-white p-5 text-slate-950 shadow-xl">
         <h2 className="label-product text-2xl font-black leading-none">{label.product_name}</h2>
