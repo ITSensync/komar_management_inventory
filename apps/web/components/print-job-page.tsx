@@ -3,20 +3,21 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, Printer, RefreshCcw } from "lucide-react";
+import { ArrowLeft, Printer } from "lucide-react";
 import { api, type ApiEnvelope, type PrintJobDetail, messageFromError } from "@/lib/api";
 import { Alert, ConfirmDialog, ErrorList, PageState, StatusBadge, useToast } from "@/components/ui";
+import { RefreshButton } from "@/components/refresh-button";
 
 export function PrintJobPage({ printJobId, sessionId }: { printJobId: string; sessionId?: string }) {
   const toast = useToast();
   const [job, setJob] = useState<PrintJobDetail | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [pending, setPending] = useState(false);
   const [confirm, setConfirm] = useState(false);
 
   const load = useCallback(async () => {
-    setLoading(true);
     try {
       setJob((await api<ApiEnvelope<PrintJobDetail>>(`/api/print-jobs/${printJobId}`)).data);
       setError("");
@@ -24,8 +25,14 @@ export function PrintJobPage({ printJobId, sessionId }: { printJobId: string; se
       setError(messageFromError(loadError));
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, [printJobId]);
+
+  const refresh = async () => {
+    setRefreshing(true);
+    await load();
+  };
 
   useEffect(() => {
     void load();
@@ -74,7 +81,7 @@ export function PrintJobPage({ printJobId, sessionId }: { printJobId: string; se
         <button onClick={() => window.print()} className="inline-flex items-center gap-2 rounded-lg border border-teal-300/50 px-4 py-2 text-sm font-bold text-teal-200"><Printer size={16}/> Cetak dari browser</button>
         <button onClick={() => setConfirm(true)} className="rounded-lg bg-teal-300 px-4 py-2 text-sm font-bold text-slate-950">Tandai berhasil dicetak</button>
       </>}
-      <button onClick={() => void load()} className="inline-flex items-center gap-2 rounded-lg border border-slate-600 px-3 py-2 text-sm"><RefreshCcw size={16}/> Perbarui status</button>
+      <RefreshButton onClick={refresh} loading={refreshing} label="Perbarui status" />
     </div>
     {job.status === "generated" && <Alert variant="warning" className="no-print mt-4">Jangan tandai printed sebelum printer fisik benar-benar berhasil mencetak semua label.</Alert>}
     {job.status === "printed" && <Alert variant="success" className="no-print mt-4">Label siap ditempel ke RFID. Setelah semua label ditempel, kembali ke session dan scan RFID per item. Session baru bisa diselesaikan setelah seluruh RFID terpasang.</Alert>}

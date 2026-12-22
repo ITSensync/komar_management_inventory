@@ -1,3 +1,5 @@
-import { TagInventoryPage } from "@/components/admin-pages";
+import { redirect } from "next/navigation";
 
-export default function Page() { return <TagInventoryPage/>; }
+export default function Page() {
+  redirect("/app/admin/dashboard");
+}

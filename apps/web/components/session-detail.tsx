@@ -8,6 +8,7 @@ import { ArrowLeft, Edit3, Plus, Printer, ScanLine, Trash2, Unlink } from "lucid
 import { api, type ApiEnvelope, type LabelPrintJob, type PackPlan, type PoSession, type PoSessionItem, type Product, getRepackRequirement, messageFromError } from "@/lib/api";
 import { Alert, ConfirmDialog, ErrorList, Field, PageState, StatusBadge, useToast } from "@/components/ui";
 import { RealtimeRfidScanner } from "@/components/rfid-realtime-scanner";
+import { RefreshButton } from "@/components/refresh-button";
 
 const card = "ui-card";
 const input = "ui-input";
@@ -25,6 +26,7 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
   const [products, setProducts] = useState<Product[]>([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [pending, setPending] = useState(false);
   const [itemForm, setItemForm] = useState<ItemForm>(emptyItem());
   const [editingItem, setEditingItem] = useState<PoSessionItem | null>(null);
@@ -32,8 +34,8 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
   const [metadata, setMetadata] = useState({ reference_number: "", notes: "" });
   const [confirm, setConfirm] = useState<{ title: string; description: string; label: string; success?: string; action: () => Promise<void> } | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (initial = false) => {
+    if (initial) setLoading(true);
     try {
       const [detail, catalog] = await Promise.all([
         api<ApiEnvelope<PoSession>>(`/api/po-sessions/${sessionId}`),
@@ -47,10 +49,16 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
       setError(messageFromError(loadError));
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, [sessionId]);
 
-  useEffect(() => { void load(); }, [load]);
+  const refresh = async () => {
+    setRefreshing(true);
+    await load();
+  };
+
+  useEffect(() => { void load(true); }, [load]);
 
   const active = session?.status === "active";
   const updateItem = <K extends keyof ItemForm>(key: K, value: ItemForm[K]) => setItemForm((current) => ({ ...current, [key]: value }));
@@ -200,7 +208,10 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
         <h1 className="mt-1 font-mono text-2xl font-black md:text-3xl">{session.session_number}</h1>
         <p className="mt-2 text-sm text-slate-400">{session.reference_number || "Tanpa nomor referensi"}</p>
       </div>
-      <StatusBadge value={session.status} />
+      <div className="flex items-center gap-2">
+        <StatusBadge value={session.status} />
+        <RefreshButton onClick={refresh} loading={refreshing} />
+      </div>
     </header>
     <ErrorList messages={error ? [error] : []} />
 

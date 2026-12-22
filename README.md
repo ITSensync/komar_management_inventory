@@ -34,7 +34,7 @@ docker compose ps
 - Health API: http://localhost:3000/health
 - Health web: http://localhost:3001/health
 
-Browser selalu mengakses API melalui `http://localhost:3001/api/...`. Next.js meneruskan request tersebut ke service API internal; nama Docker `api` tidak pernah dikirim ke browser.
+Browser web selalu mengakses BFF Next.js same-origin di `http://localhost:3001/bff/...`. Next.js meneruskan request ke service API internal dengan Bearer token; nama Docker `api` tidak pernah dikirim ke browser dan token tidak disimpan di JavaScript browser.
 
 ### Akses development melalui Cloudflare Quick Tunnel
 
@@ -47,10 +47,14 @@ cloudflared tunnel --url http://127.0.0.1:3000
 
 Gunakan URL `https://<api-tunnel>.trycloudflare.com` untuk mobile. Orange Pi
 harus menggunakan `wss://<api-tunnel>.trycloudflare.com/ws`. Quick Tunnel hanya
-untuk development/testing: URL berubah, tidak memiliki uptime guarantee, dan
-REST API saat ini belum memakai login/JWT. Lihat [arsitektur](docs/ARCHITECTURE.md),
-[kontrak mobile](docs/mobile/site-employee-placement-integration.md), dan
+untuk development/testing: URL berubah dan tidak memiliki uptime guarantee.
+Semua endpoint REST kini memerlukan JWT. Lihat [arsitektur](docs/ARCHITECTURE.md),
+[kontrak mobile](docs/mobile/site-employee-placement-integration.md),
+[integrasi auth mobile](docs/mobile/auth-integration.md), dan
 [kontrak Orange Pi](docs/hardware/orangepi-rfid-websocket.md).
+
+Panduan lengkap dua tunnel (web + API/WS), update `.env`, build ulang, dan
+named tunnel ada di [Testing internal via Cloudflare](docs/deployment/cloudflare-internal-testing.md).
 
 Untuk menghentikan stack tanpa menghapus data:
 
@@ -69,6 +73,7 @@ docker compose down -v
 ```bash
 npm run dev:api
 npm run dev:web
+npm run db:sync
 npm run test:api
 npm run test:web
 npm run lint:web
@@ -78,6 +83,25 @@ npm run docker:config
 ```
 
 API menggunakan `npm` dan web menggunakan `pnpm`; masing-masing lockfile dipertahankan agar perubahan dependency tidak bercampur. Versi Node yang diuji tercatat pada `.nvmrc` (22).
+
+## Autentikasi dan akun
+
+- Dashboard web (`https://.../login`) memakai cookie sesi `HttpOnly` + `Secure` + `SameSite=Lax`. Browser hanya berbicara ke BFF Next.js `/bff/*`; token JWT tidak pernah dikirim ke JavaScript browser, localStorage, atau sessionStorage. API internal dipanggil dengan Bearer token dari server Next.js.
+- Role: `admin` hanya area admin, `supervisor` hanya monitoring read-only + resolve task, `site_employee` hanya API mobile (Bearer JWT). Tidak ada akses lintas role.
+- Akun dibuat developer lewat CLI:
+
+```bash
+npm run auth:create-user -- --username admin_gudang --role admin --name "Admin Gudang"
+npm run auth:create-user -- --username supervisor_gudang --role supervisor --name "Supervisor Gudang"
+npm run auth:create-user -- --username petugas_gudang --role site_employee --name "Petugas Gudang"
+npm run auth:list-users
+npm run auth:reset-password -- --username petugas_gudang
+npm run auth:set-status -- --username petugas_gudang --status inactive
+```
+
+Password diminta secara interaktif (tersembunyi). Untuk otomasi, tambahkan `--password-stdin`. Password minimal 8 karakter, mengandung huruf dan angka, dan di-hash dengan Argon2id. Pengguna dapat mengganti username/password sendiri melalui menu **Akun saya** di web atau endpoint `/api/auth/me/*` di mobile. Setelah password diganti, semua sesi lama dicabut.
+
+Kontrak mobile lengkap: [docs/mobile/auth-integration.md](docs/mobile/auth-integration.md). Jangan jalankan `auth:create-user` dengan password di argumen command line karena tersimpan di riwayat shell.
 
 ## Dokumentasi
 
@@ -90,7 +114,7 @@ Produk → Session PO → Cetak semua label → Scan RFID per item → Complete 
 
 Placement, relocation, opname, outbound, dan trash hanya menerima RFID yang
 sudah melewati gate Admin (label tercetak, RFID terpasang, item `printed`, dan
-session `completed`). Autentikasi dan multi-site masih berada pada roadmap.
+session `completed`). Multi-site masih berada pada roadmap.
 Mobile React Native berada di repo terpisah dan menggunakan API repo ini.
 
 - [Arsitektur dan batas layanan](docs/ARCHITECTURE.md)
@@ -98,6 +122,7 @@ Mobile React Native berada di repo terpisah dan menggunakan API repo ini.
 - [Kontrak frontend PO/RFID](docs/api/frontend-po-rfid-guide.md)
 - [Panduan backend repack](docs/api/backend-po-repack-guide.md)
 - [Kontrak mobile site employee](docs/mobile/site-employee-placement-integration.md)
+- [Integrasi autentikasi mobile](docs/mobile/auth-integration.md)
 - [OpenAPI](apps/api/docs/openapi.yaml) — sumber kebenaran endpoint yang juga disajikan oleh Swagger.
 - [ERD](docs/database/ERD_KOMAR_Inventory_Management.md)
 - [Integrasi Orange Pi RFID USB Serial](docs/hardware/orangepi-rfid-websocket.md)
@@ -118,6 +143,8 @@ docker compose up -d --build
 
 Panduan lengkap (DNS, vhost Apache, HTTPS, mobile, Orange Pi, backup):
 [Deploy VPS + Apache](docs/deployment/vps-apache.md).
+Untuk testing tim internal dari laptop/LAN:
+[Testing internal via Cloudflare](docs/deployment/cloudflare-internal-testing.md).
 
 Konfigurasi produksi yang penting:
 

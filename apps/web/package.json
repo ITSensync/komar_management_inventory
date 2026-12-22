@@ -12,12 +12,14 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@tailwindcss/postcss": "latest",
     "@types/node": "latest",
     "@types/react": "latest",
     "@types/react-dom": "latest",
-    "@tailwindcss/postcss": "latest",
+    "jose": "^6.3.1",
     "lucide-react": "latest",
     "next": "latest",
+    "posthog-js": "^1.467.3",
     "react": "latest",
     "react-dom": "latest",
     "tailwindcss": "latest",

@@ -1,0 +1,3 @@
+allowBuilds:
+  # postinstall core-js hanya mencetak banner; tidak perlu dijalankan.
+  core-js: false

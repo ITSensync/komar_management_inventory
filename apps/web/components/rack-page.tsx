@@ -2,9 +2,10 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 
 import { useEffect, useState, type FormEvent } from "react";
-import { Pencil, RefreshCcw, Warehouse } from "lucide-react";
+import { Pencil, Warehouse } from "lucide-react";
 import { api, type ApiEnvelope, type Rack, messageFromError } from "@/lib/api";
 import { ErrorList, Field, PageState, StatusBadge, useToast } from "@/components/ui";
+import { RefreshButton } from "@/components/refresh-button";
 
 const card = "ui-card";
 const input = "ui-input";
@@ -18,11 +19,11 @@ export function RackPage() {
   const [form, setForm] = useState<RackForm>(emptyForm());
   const [editing, setEditing] = useState<Rack | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
   const load = async () => {
-    setLoading(true);
     setError("");
     try {
       setRacks((await api<ApiEnvelope<Rack[]>>("/api/racks")).data);
@@ -30,7 +31,13 @@ export function RackPage() {
       setError(messageFromError(loadError));
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
+  };
+
+  const refresh = async () => {
+    setRefreshing(true);
+    await load();
   };
 
   useEffect(() => { void load(); }, []);
@@ -95,9 +102,7 @@ export function RackPage() {
           <h1 className="text-2xl font-black md:text-3xl">Master rak</h1>
           <p className="mt-2 text-sm text-slate-400">Buat rak dari Admin. Site employee hanya dapat memilih rak yang active dari mobile.</p>
         </div>
-        <button type="button" onClick={() => void load()} className="inline-flex items-center gap-2 rounded-lg border border-slate-600 px-3 py-2 text-sm font-semibold hover:border-teal-300">
-          <RefreshCcw size={16} /> Perbarui
-        </button>
+        <RefreshButton onClick={refresh} loading={refreshing} />
       </header>
 
       <ErrorList messages={error ? [error] : []} />

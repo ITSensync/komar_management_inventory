@@ -1,79 +1,589 @@
 @import "tailwindcss";
 
-:root { --ink: #172033; --muted: #64748b; --panel: #ffffff; --line: #dbe4ee; --teal: #0f9f94; --orange: #d97706; --page: #f5f8fb; --soft: #eef5f6; --choice-bg: #ffffff; --choice-border: #d7e1ea; --choice-hover: #f0fdfa; --choice-text: #172033; --choice-muted: #64748b; --choice-shadow: 35 62 84; }
-[data-theme="dark"] { --ink: #e7f2f3; --muted: #90a4a8; --panel: #112226; --line: #294146; --page: #081518; --soft: #173f40; --choice-bg: #112226; --choice-border: #3b5960; --choice-hover: #18373a; --choice-text: #e7f2f3; --choice-muted: #a2b5b8; --choice-shadow: 0 0 0; }
+/* ============================================================================
+   NovaSpark Design System
+   Source: https://designmd.ai/friburgerbund-dev/novaspark-design-system
+   Spec saved at .design/DESIGN.md (Inter + JetBrains Mono, Nova Blue #2563EB,
+   Nova Dark #0F172A, Nova Light #F8FAFC, Spark Orange/Green/Red, 4px spacing,
+   4/8/12/16/9999 radii). Tokens live here; theme switching via [data-theme].
+   ============================================================================ */
+
+:root {
+  color-scheme: light;
+
+  /* Brand & accent — NovaSpark core palette */
+  --ns-blue: #2563eb;            /* Nova Blue — primary actions, links, CTAs */
+  --ns-blue-hover: #1d4ed8;      /* 10% darker — hover */
+  --ns-blue-active: #1e40af;     /* 20% darker — active */
+  --ns-dark: #0f172a;            /* Nova Dark — backgrounds, headers */
+  --ns-light: #f8fafc;           /* Nova Light — page backgrounds, cards */
+  --ns-orange: #f97316;          /* Spark Orange — highlights, badges, alerts */
+  --ns-green: #22c55e;           /* Spark Green — success states */
+  --ns-red: #ef4444;             /* Spark Red — errors, destructive actions */
+
+  /* Neutrals */
+  --ns-gray-900: #111827;        /* Primary text */
+  --ns-gray-600: #4b5563;        /* Secondary text */
+  --ns-gray-300: #d1d5db;        /* Borders, dividers */
+  --ns-gray-100: #f3f4f6;        /* Subtle backgrounds */
+  --ns-gray-400: #9ca3af;        /* Placeholders (Gray 400 from Inputs spec) */
+
+  /* Semantic surfaces & text (light) */
+  --ns-page: var(--ns-light);
+  --ns-surface: #ffffff;
+  --ns-subtle: var(--ns-gray-100);
+  --ns-border: #e5e7eb;          /* Cards spec border */
+  --ns-border-strong: var(--ns-gray-300);
+  --ns-text: var(--ns-gray-900);
+  --ns-text-secondary: var(--ns-gray-600);
+  --ns-text-muted: #6b7280;
+  --ns-placeholder: var(--ns-gray-400);
+  --ns-sidebar-width: 240px;
+  --ns-sidebar-width-collapsed: 64px;
+  --ns-topbar-height: 64px;
+  --ns-max-width: 1280px;
+  --ns-gutter: 24px;
+
+  /* Primary (Nova Blue) tint scale */
+  --ns-primary: var(--ns-blue);
+  --ns-primary-hover: var(--ns-blue-hover);
+  --ns-primary-active: var(--ns-blue-active);
+  --ns-primary-soft: #dbeafe;    /* Badge Primary background */
+  --ns-primary-softer: #eff6ff;
+  --ns-primary-border: #bfdbfe;
+  --ns-primary-border-soft: rgb(37 99 235 / 0.3);
+  --ns-primary-border-mid: rgb(37 99 235 / 0.45);
+  --ns-primary-tint: rgb(37 99 235 / 0.1);
+  --ns-primary-tint-soft: rgb(37 99 235 / 0.05);
+  --ns-primary-text: #1d4ed8;    /* Badge Primary text */
+  --ns-primary-text-strong: #1e40af;
+  --ns-primary-text-deep: #1e3a8a;
+
+  /* Neutral badge (Default: bg #E5E7EB text #374151) */
+  --ns-neutral-bg: #e5e7eb;
+  --ns-neutral-text: #374151;
+
+  /* Success (Spark Green) */
+  --ns-ok-bg: #dcfce7;           /* Badge Success background */
+  --ns-ok-bg-soft: #f0fdf4;
+  --ns-ok-border: #bbf7d0;
+  --ns-ok-text: #15803d;         /* Badge Success text */
+  --ns-ok-text-soft: #166534;
+  --ns-ok-text-deep: #14532d;
+  --ns-ok-solid: #16a34a;
+  --ns-ok-solid-bright: var(--ns-green);
+  --ns-ok-solid-hover: #15803d;
+
+  /* Warning (Spark Orange / amber) */
+  --ns-warn-bg: #fef3c7;         /* Badge Warning background */
+  --ns-warn-bg-soft: #fffbeb;
+  --ns-warn-border: #fde68a;
+  --ns-warn-text: #b45309;       /* Badge Warning text */
+  --ns-warn-text-soft: #92400e;
+  --ns-warn-text-deep: #78350f;
+  --ns-warn-icon: #ea580c;
+  --ns-warn-solid: #b45309;
+  --ns-warn-solid-hover: #92400e;
+
+  /* Danger (Spark Red) */
+  --ns-danger-bg: #fee2e2;       /* Badge Danger background */
+  --ns-danger-bg-soft: #fef2f2;
+  --ns-danger-border: #fecaca;
+  --ns-danger-border-strong: #fca5a5;
+  --ns-danger-border-mid: rgb(239 68 68 / 0.45);
+  --ns-danger-text: #b91c1c;     /* Badge Danger text */
+  --ns-danger-text-soft: #991b1b;
+  --ns-danger-text-deep: #7f1d1d;
+  --ns-danger-solid: #dc2626;
+  --ns-danger-solid-bright: var(--ns-red);
+  --ns-danger-solid-hover: #b91c1c;
+  --ns-danger-solid-active: #991b1b;
+
+  /* Radius scale — 4 / 8 / 12 / 16 / 9999 */
+  --ns-radius-sm: 4px;
+  --ns-radius-md: 8px;
+  --ns-radius-lg: 12px;
+  --ns-radius-xl: 16px;
+  --ns-radius-full: 9999px;
+
+  /* Shadows */
+  --ns-shadow-sm: 0 1px 2px rgb(15 23 42 / 0.05);
+  --ns-shadow-md: 0 4px 6px rgb(15 23 42 / 0.07);
+  --ns-shadow-lg: 0 10px 15px rgb(15 23 42 / 0.1);
+  --ns-shadow-xl: 0 20px 25px rgb(15 23 42 / 0.15);
+
+  /* Motion */
+  --ns-anim-fast: 100ms;
+  --ns-anim-base: 200ms;
+  --ns-anim-slow: 350ms;
+  --ns-anim-spring: 400ms;
+  --ns-ease-out: ease-out;
+  --ns-ease: ease-in-out;
+  --ns-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  /* Legacy aliases used by the component rules below */
+  --ink: var(--ns-text);
+  --muted: var(--ns-text-secondary);
+  --panel: var(--ns-surface);
+  --line: var(--ns-border);
+  --teal: var(--ns-blue);
+  --orange: var(--ns-warn-solid);
+  --page: var(--ns-page);
+  --soft: var(--ns-primary-softer);
+  --choice-bg: var(--ns-surface);
+  --choice-border: var(--ns-border-strong);
+  --choice-hover: var(--ns-primary-softer);
+  --choice-text: var(--ns-text);
+  --choice-muted: var(--ns-text-muted);
+  --choice-shadow: 15 23 42;
+
+  /* Legacy class-map values (inverted dark-slate names → light surfaces) */
+  --legacy-text-heading: var(--ns-gray-900);
+  --legacy-text-1: #1f2937;
+  --legacy-text-2: #374151;
+  --legacy-text-muted: var(--ns-gray-600);
+  --legacy-text-subtle: #6b7280;
+  --legacy-on-primary: #ffffff;
+  --legacy-bg-page: var(--ns-page);
+  --legacy-bg-subtle: var(--ns-subtle);
+  --legacy-bg-muted: #e5e7eb;
+  --legacy-border: var(--ns-border);
+  --legacy-border-strong: var(--ns-border-strong);
+  --legacy-border-subtle: var(--ns-subtle);
+  --legacy-border-bold: var(--ns-gray-400);
+  --legacy-overlay: rgb(15 23 42 / 0.45);
+  --legacy-overlay-soft: rgb(15 23 42 / 0.35);
+  --legacy-panel-translucent: rgb(255 255 255 / 0.94);
+  --legacy-panel-translucent-soft: rgb(255 255 255 / 0.9);
+  --legacy-shadow: rgb(15 23 42 / 0.1);
+}
+
+/* Dark mode tokens — spec mapping:
+   #FFFFFF bg → #0F172A · #F3F4F6 subtle → #1E293B · #111827 text → #F1F5F9
+   #4B5563 muted → #94A3B8 · #E5E7EB border → #334155 */
+[data-theme="dark"] {
+  color-scheme: dark;
+  --ns-page: #0b1220;
+  --ns-surface: #0f172a;
+  --ns-subtle: #1e293b;
+  --ns-border: #334155;
+  --ns-border-strong: #475569;
+  --ns-text: #f1f5f9;
+  --ns-text-secondary: #cbd5e1;
+  --ns-text-muted: #94a3b8;
+  --ns-placeholder: #64748b;
+
+  --ns-primary-soft: rgb(37 99 235 / 0.25);
+  --ns-primary-softer: rgb(37 99 235 / 0.14);
+  --ns-primary-border: rgb(147 197 253 / 0.35);
+  --ns-primary-border-soft: rgb(147 197 253 / 0.28);
+  --ns-primary-border-mid: rgb(147 197 253 / 0.45);
+  --ns-primary-tint: rgb(96 165 250 / 0.12);
+  --ns-primary-tint-soft: rgb(96 165 250 / 0.07);
+  --ns-primary-text: #93c5fd;
+  --ns-primary-text-strong: #bfdbfe;
+  --ns-primary-text-deep: #dbeafe;
+
+  --ns-neutral-bg: #334155;
+  --ns-neutral-text: #e2e8f0;
+
+  --ns-ok-bg: rgb(34 197 94 / 0.16);
+  --ns-ok-bg-soft: rgb(34 197 94 / 0.1);
+  --ns-ok-border: rgb(34 197 94 / 0.38);
+  --ns-ok-text: #86efac;
+  --ns-ok-text-soft: #86efac;
+  --ns-ok-text-deep: #bbf7d0;
+  --ns-ok-solid: #15803d;
+  --ns-ok-solid-hover: #166534;
+
+  --ns-warn-bg: rgb(249 115 22 / 0.16);
+  --ns-warn-bg-soft: rgb(249 115 22 / 0.1);
+  --ns-warn-border: rgb(249 115 22 / 0.4);
+  --ns-warn-text: #fdba74;
+  --ns-warn-text-soft: #fdba74;
+  --ns-warn-text-deep: #fed7aa;
+  --ns-warn-icon: #fb923c;
+  --ns-warn-solid: #c2410c;
+  --ns-warn-solid-hover: #9a3412;
+
+  --ns-danger-bg: rgb(239 68 68 / 0.16);
+  --ns-danger-bg-soft: rgb(239 68 68 / 0.1);
+  --ns-danger-border: rgb(239 68 68 / 0.4);
+  --ns-danger-border-strong: rgb(239 68 68 / 0.55);
+  --ns-danger-border-mid: rgb(239 68 68 / 0.45);
+  --ns-danger-text: #fca5a5;
+  --ns-danger-text-soft: #fca5a5;
+  --ns-danger-text-deep: #fecaca;
+
+  --ns-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
+  --ns-shadow-md: 0 4px 6px rgb(0 0 0 / 0.32);
+  --ns-shadow-lg: 0 10px 15px rgb(0 0 0 / 0.36);
+  --ns-shadow-xl: 0 20px 25px rgb(0 0 0 / 0.42);
+
+  --legacy-text-heading: #f1f5f9;
+  --legacy-text-1: #e2e8f0;
+  --legacy-text-2: #cbd5e1;
+  --legacy-text-muted: #94a3b8;
+  --legacy-text-subtle: #94a3b8;
+  --legacy-bg-muted: #334155;
+  --legacy-border-bold: #64748b;
+  --legacy-overlay: rgb(2 6 23 / 0.65);
+  --legacy-overlay-soft: rgb(2 6 23 / 0.5);
+  --legacy-panel-translucent: rgb(15 23 42 / 0.94);
+  --legacy-panel-translucent-soft: rgb(15 23 42 / 0.9);
+  --legacy-shadow: rgb(0 0 0 / 0.35);
+}
+
+/* Expose NovaSpark tokens to Tailwind utilities (font-sans, bg-surface, …).
+   `inline` keeps the runtime var reference so dark mode switches live. */
+@theme inline {
+  --font-sans: var(--font-inter, "Inter"), "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: var(--font-jetbrains-mono, "JetBrains Mono"), "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-primary: var(--ns-blue);
+  --color-primary-hover: var(--ns-blue-hover);
+  --color-primary-active: var(--ns-blue-active);
+  --color-primary-soft: var(--ns-primary-soft);
+  --color-primary-softer: var(--ns-primary-softer);
+  --color-primary-text: var(--ns-primary-text);
+  --color-surface: var(--ns-surface);
+  --color-subtle: var(--ns-subtle);
+  --color-canvas: var(--ns-page);
+  --color-foreground: var(--ns-text);
+  --color-secondary: var(--ns-text-secondary);
+  --color-muted: var(--ns-text-muted);
+  --color-line: var(--ns-border);
+  --color-line-strong: var(--ns-border-strong);
+  --color-success: var(--ns-green);
+  --color-warning: var(--ns-orange);
+  --color-danger: var(--ns-red);
+
+  --shadow-sm: var(--ns-shadow-sm);
+  --shadow-md: var(--ns-shadow-md);
+  --shadow-lg: var(--ns-shadow-lg);
+  --shadow-xl: var(--ns-shadow-xl);
+
+  --default-transition-duration: var(--ns-anim-base);
+  --default-transition-timing-function: ease-in-out;
+}
+
 * { box-sizing: border-box; }
-html { background: var(--page); }
-body { margin: 0; color: var(--ink); background: radial-gradient(circle at 80% -10%, #dff7f3 0, transparent 30rem), var(--page); font-family: ui-rounded, "Nunito Sans", "Avenir Next", "Segoe UI", sans-serif; }
+html { background: var(--ns-page); }
+body {
+  margin: 0;
+  color: var(--ns-text);
+  background: var(--ns-page);
+  font-family: var(--font-inter, "Inter"), "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 16px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+code, kbd, pre, samp { font-family: var(--font-jetbrains-mono, "JetBrains Mono"), "JetBrains Mono", ui-monospace, monospace; }
 button, input, select, textarea { font: inherit; }
 button { cursor: pointer; }
-::selection { background: #5eead466; }
+::selection { background: rgb(37 99 235 / 0.2); }
 
-/* The first version of the admin UI used dark Tailwind utilities throughout the
-   pages. Keep those utility names source-compatible while moving their visual
-   meaning to the light design system. */
-[class~="bg-slate-950"] { background-color: #ffffff !important; }
-[class~="bg-slate-950/75"] { background-color: rgb(255 255 255 / .94) !important; }
-[class~="bg-slate-950/80"] { background-color: rgb(15 23 42 / .35) !important; }
-[class~="bg-slate-950/35"] { background-color: #f8fafc !important; }
-[class~="bg-slate-900"] { background-color: #ffffff !important; }
-[class~="bg-slate-900/70"], [class~="bg-slate-900/60"] { background-color: rgb(255 255 255 / .92) !important; }
-[class~="bg-slate-800"] { background-color: #eef3f7 !important; }
-[class~="bg-slate-800/60"] { background-color: #f3f6f9 !important; }
-[class~="bg-slate-700"] { background-color: #e2eaf1 !important; }
-[class~="border-slate-700"] { border-color: #d7e1ea !important; }
-[class~="border-slate-600"] { border-color: #c5d2de !important; }
-[class~="text-slate-100"] { color: #172033 !important; }
-[class~="text-slate-200"] { color: #263449 !important; }
-[class~="text-slate-300"] { color: #40516a !important; }
-[class~="text-slate-400"] { color: #64748b !important; }
-[class~="text-slate-500"] { color: #7b8ba0 !important; }
-[class~="text-slate-950"] { color: #172033 !important; }
-[class~="text-teal-100"], [class~="text-teal-200"] { color: #0f766e !important; }
-[class~="text-teal-300"] { color: #0f766e !important; }
-[class~="bg-teal-300"] { background-color: #5eead4 !important; }
-[class~="border-teal-300/50"] { border-color: rgb(15 159 148 / .55) !important; }
-[class~="border-teal-300/30"], [class~="border-teal-300/20"] { border-color: rgb(15 159 148 / .28) !important; }
-[class~="bg-teal-300/10"], [class~="bg-teal-300/5"] { background-color: rgb(20 184 166 / .10) !important; }
-[class~="text-amber-100"], [class~="text-amber-200"], [class~="text-amber-300"] { color: #92400e !important; }
-[class~="bg-amber-300/10"], [class~="bg-amber-300/20"] { background-color: #fffbeb !important; }
-[class~="border-amber-300/30"], [class~="border-amber-300/40"], [class~="border-amber-300/50"] { border-color: #fbbf24 !important; }
-[class~="text-red-100"], [class~="text-red-200"], [class~="text-red-300"] { color: #b42318 !important; }
-[class~="bg-red-300/10"], [class~="bg-red-300/5"], [class~="bg-red-300/20"] { background-color: #fff1f2 !important; }
-[class~="border-red-300/20"], [class~="border-red-300/30"], [class~="border-red-300/40"], [class~="border-red-300/50"] { border-color: #fda4af !important; }
-[class~="text-emerald-100"], [class~="text-emerald-200"], [class~="text-emerald-300"] { color: #047857 !important; }
-[class~="bg-emerald-300/10"] { background-color: #ecfdf5 !important; }
-[class~="border-emerald-300/40"] { border-color: #6ee7b7 !important; }
-[class~="divide-slate-800"] > :not([hidden]) ~ :not([hidden]) { border-color: #e5ebf0 !important; }
-/* Light-mode guarantees for explicit text colors that are not part of the legacy map. */
-.text-white { color: #ffffff !important; }
-.bg-red-600 { background-color: #dc2626 !important; }
-.bg-emerald-600 { background-color: #059669 !important; }
+/* ----------------------------------------------------------------------------
+   Legacy utility compatibility layer
+   Pages were authored against a dark Tailwind palette. These unlayered rules
+   translate the legacy slate/teal/amber/emerald/red/blue utility names onto
+   NovaSpark tokens (and keep working in dark mode through the variables).
+   ---------------------------------------------------------------------------- */
 
-:where(.ui-card) { border: 1px solid var(--line); border-radius: 1rem; background: var(--panel); padding: 1.25rem; box-shadow: 0 12px 30px rgb(35 62 84 / .06); }
-.ui-input { margin-top: .375rem; width: 100%; border: 1px solid #c5d2de; border-radius: .75rem; background: #fff; padding: .625rem .75rem; color: var(--ink); outline: none; }
-.ui-input::placeholder { color: #9aaabd; }
-.ui-input:focus { border-color: var(--teal); box-shadow: 0 0 0 3px rgb(15 159 148 / .14); }
-.ui-input:disabled { cursor: not-allowed; background: #f1f5f9; opacity: .75; }
-.ui-button-primary { border-radius: .75rem; background: #14b8a6; color: #082f49; font-weight: 800; transition: filter .15s ease, transform .15s ease; }
-.ui-button-primary:hover { filter: brightness(.96); transform: translateY(-1px); }
-.terminal-movement-page button:not(:disabled) { transition: transform .16s ease, box-shadow .16s ease, filter .16s ease, border-color .16s ease, background-color .16s ease; }
-.terminal-movement-page button:not(:disabled):hover { transform: translateY(-1px); box-shadow: 0 5px 12px rgb(var(--choice-shadow) / .12); }
+/* Slate surfaces (legacy dark background names → light surfaces) */
+[class~="bg-slate-950"], [class~="bg-slate-900"] { background-color: var(--ns-surface); }
+[class~="bg-slate-950/75"], [class~="bg-slate-900/70"], [class~="bg-slate-900/80"], [class~="bg-slate-900/60"] { background-color: var(--legacy-panel-translucent); }
+[class~="bg-slate-950/80"] { background-color: var(--legacy-overlay-soft); }
+[class~="bg-slate-950/35"] { background-color: var(--legacy-bg-page); }
+[class~="bg-slate-900/40"] { background-color: var(--legacy-overlay); }
+[class~="bg-slate-800"] { background-color: var(--legacy-bg-subtle); }
+[class~="bg-slate-800/60"] { background-color: var(--legacy-bg-page); }
+[class~="bg-slate-700"] { background-color: var(--legacy-bg-muted); }
+[class~="bg-slate-100"] { background-color: var(--legacy-bg-subtle); }
+[class~="bg-slate-200"] { background-color: var(--legacy-bg-muted); }
+[class~="bg-slate-50"] { background-color: var(--legacy-bg-page); }
+[class~="bg-white"] { background-color: var(--ns-surface); }
+[class~="hover:bg-slate-700"]:hover { background-color: var(--legacy-border-strong); }
+[class~="hover:bg-slate-800/60"]:hover { background-color: var(--legacy-bg-page); }
+[class~="hover:bg-slate-100"]:hover { background-color: var(--legacy-bg-subtle); }
+
+/* Slate text */
+[class~="text-slate-950"] { color: var(--legacy-on-primary); }
+[class~="text-white"] { color: #ffffff; }
+[class~="text-slate-900"], [class~="text-slate-50"], [class~="text-slate-100"] { color: var(--legacy-text-heading); }
+[class~="text-slate-200"], [class~="text-slate-800"] { color: var(--legacy-text-1); }
+[class~="text-slate-300"], [class~="text-slate-700"] { color: var(--legacy-text-2); }
+[class~="text-slate-400"], [class~="text-slate-600"] { color: var(--legacy-text-muted); }
+[class~="text-slate-500"] { color: var(--legacy-text-subtle); }
+[class~="hover:text-slate-700"]:hover { color: var(--legacy-text-2); }
+[class~="placeholder:text-slate-600"]::placeholder { color: var(--ns-placeholder); }
+
+/* Slate borders & dividers */
+[class~="border-slate-800"] { border-color: var(--legacy-border-subtle); }
+[class~="border-slate-700"] { border-color: var(--legacy-border); }
+[class~="border-slate-700/60"] { border-color: color-mix(in srgb, var(--ns-border) 60%, transparent); }
+[class~="border-slate-600"], [class~="border-slate-300"] { border-color: var(--legacy-border-strong); }
+[class~="border-slate-200"] { border-color: var(--ns-border); }
+[class~="border-slate-400"] { border-color: var(--legacy-border-bold); }
+[class~="hover:border-slate-400"]:hover { border-color: var(--legacy-border-bold); }
+[class~="divide-slate-800"] > :not([hidden]) ~ :not([hidden]) { border-color: var(--ns-border); }
+[class~="divide-slate-700"] > :not([hidden]) ~ :not([hidden]) { border-color: var(--ns-border); }
+[class~="ring-red-200"] { --tw-ring-color: var(--ns-danger-border-strong); }
+[class~="shadow-slate-900/10"], [class~="shadow-slate-950/30"], [class~="shadow-slate-950/40"] { --tw-shadow-color: var(--legacy-shadow); }
+[class~="shadow-teal-950/40"] { --tw-shadow-color: rgb(37 99 235 / 0.25); }
+
+/* Brand: legacy teal → Nova Blue */
+[class~="bg-teal-300"], [class~="bg-teal-500"] { background-color: var(--ns-blue); }
+[class~="bg-teal-600"] { background-color: var(--ns-blue-hover); }
+[class~="bg-teal-100"] { background-color: var(--ns-primary-soft); }
+[class~="bg-teal-100/70"] { background-color: color-mix(in srgb, var(--ns-primary-soft) 70%, transparent); }
+[class~="bg-teal-200"] { background-color: var(--ns-primary-border); }
+[class~="bg-teal-50"] { background-color: var(--ns-primary-softer); }
+[class~="bg-teal-300/10"] { background-color: var(--ns-primary-tint); }
+[class~="bg-teal-300/5"] { background-color: var(--ns-primary-tint-soft); }
+[class~="hover:bg-teal-200"]:hover { background-color: var(--ns-blue-hover); }
+[class~="hover:bg-teal-100"]:hover, [class~="hover:bg-teal-50"]:hover { background-color: var(--ns-primary-softer); }
+[class~="hover:bg-teal-300/10"]:hover { background-color: var(--ns-primary-tint); }
+[class~="text-teal-100"], [class~="text-teal-200"], [class~="text-teal-300"] { color: var(--ns-primary-text); }
+[class~="hover:text-teal-100"]:hover, [class~="hover:text-teal-200"]:hover, [class~="hover:text-teal-300"]:hover { color: var(--ns-primary-text-strong); }
+[class~="focus:text-teal-200"]:focus { color: var(--ns-primary-text); }
+[class~="text-teal-600"] { color: var(--ns-blue); }
+[class~="text-teal-700"] { color: var(--ns-primary-text); }
+[class~="text-teal-800"] { color: var(--ns-primary-text-strong); }
+[class~="text-teal-900"] { color: var(--ns-primary-text-deep); }
+[class~="border-teal-300"], [class~="hover:border-teal-300"]:hover { border-color: var(--ns-blue); }
+[class~="border-teal-300/20"] { border-color: rgb(37 99 235 / 0.2); }
+[class~="border-teal-300/30"] { border-color: var(--ns-primary-border-soft); }
+[class~="border-teal-300/40"] { border-color: rgb(37 99 235 / 0.4); }
+[class~="border-teal-300/50"] { border-color: var(--ns-primary-border-mid); }
+[class~="border-teal-200"], [class~="hover:border-teal-200"]:hover { border-color: var(--ns-primary-border); }
+[class~="border-teal-200/40"] { border-color: color-mix(in srgb, var(--ns-primary-border) 45%, transparent); }
+[class~="border-teal-200/80"] { border-color: color-mix(in srgb, var(--ns-primary-border) 80%, transparent); }
+[class~="border-teal-400"] { border-color: var(--ns-blue-hover); }
+[class~="focus:border-teal-300"]:focus { border-color: var(--ns-blue); box-shadow: 0 0 0 1px var(--ns-blue); }
+[class~="accent-teal-600"] { accent-color: var(--ns-blue); }
+
+/* Warning: legacy amber → NovaSpark warning / Spark Orange */
+[class~="bg-amber-300"] { background-color: var(--ns-warn-solid); }
+[class~="hover:bg-amber-200"]:hover { background-color: var(--ns-warn-solid-hover); }
+[class~="bg-amber-400"] { background-color: var(--ns-orange); }
+[class~="bg-amber-300/10"], [class~="bg-amber-50"] { background-color: var(--ns-warn-bg); }
+[class~="border-amber-200"] { border-color: var(--ns-warn-border); }
+[class~="border-amber-300/30"] { border-color: rgb(217 119 6 / 0.3); }
+[class~="border-amber-300/40"] { border-color: rgb(217 119 6 / 0.4); }
+[class~="border-amber-300/50"] { border-color: rgb(217 119 6 / 0.5); }
+[class~="text-amber-100"] { color: var(--ns-warn-text-soft); }
+[class~="text-amber-200"], [class~="text-amber-800"] { color: var(--ns-warn-text); }
+[class~="text-amber-600"] { color: var(--ns-warn-icon); }
+[class~="text-amber-900"] { color: var(--ns-warn-text-deep); }
+
+/* Success: legacy emerald → Spark Green */
+[class~="bg-emerald-300/10"], [class~="bg-emerald-50"] { background-color: var(--ns-ok-bg); }
+[class~="bg-emerald-500"] { background-color: var(--ns-ok-solid-bright); }
+[class~="bg-emerald-600"] { background-color: var(--ns-ok-solid); }
+[class~="hover:bg-emerald-500"]:hover { background-color: var(--ns-ok-solid-hover); }
+[class~="border-emerald-200"] { border-color: var(--ns-ok-border); }
+[class~="border-emerald-300/40"] { border-color: color-mix(in srgb, var(--ns-green) 40%, transparent); }
+[class~="text-emerald-100"] { color: var(--ns-ok-text-soft); }
+[class~="text-emerald-200"], [class~="text-emerald-300"], [class~="text-emerald-700"] { color: var(--ns-ok-text); }
+[class~="text-emerald-600"] { color: var(--ns-ok-solid); }
+[class~="text-emerald-800"] { color: var(--ns-ok-text-soft); }
+[class~="text-emerald-900"] { color: var(--ns-ok-text-deep); }
+
+/* Danger: legacy red → Spark Red */
+[class~="bg-red-300/10"], [class~="bg-red-50"], [class~="hover:bg-red-50"]:hover { background-color: var(--ns-danger-bg); }
+[class~="bg-red-500"] { background-color: var(--ns-danger-solid-bright); }
+[class~="bg-red-600"] { background-color: var(--ns-danger-solid); }
+[class~="bg-red-700"] { background-color: var(--ns-danger-solid-hover); }
+[class~="hover:bg-red-700"]:hover { background-color: var(--ns-danger-solid-active); }
+[class~="border-red-200"] { border-color: var(--ns-danger-border); }
+[class~="hover:border-red-200"]:hover { border-color: var(--ns-danger-border-strong); }
+[class~="border-red-300/30"] { border-color: rgb(239 68 68 / 0.3); }
+[class~="border-red-300/40"] { border-color: rgb(239 68 68 / 0.4); }
+[class~="border-red-300/50"], [class~="hover:border-red-300/50"]:hover { border-color: var(--ns-danger-border-mid); }
+[class~="border-red-500"] { border-color: var(--ns-red); }
+[class~="text-red-100"], [class~="text-red-200"], [class~="text-red-300"], [class~="text-red-800"] { color: var(--ns-danger-text); }
+[class~="text-red-600"] { color: var(--ns-danger-solid); }
+[class~="text-red-700"], [class~="hover:text-red-700"]:hover { color: var(--ns-danger-text-soft); }
+[class~="hover:text-red-200"]:hover { color: var(--ns-danger-text); }
+[class~="text-red-900"] { color: var(--ns-danger-text-deep); }
+
+/* Info: legacy blue → Nova Blue tints */
+[class~="bg-blue-300/10"] { background-color: var(--ns-primary-tint); }
+[class~="border-blue-300/30"] { border-color: var(--ns-primary-border-soft); }
+[class~="border-blue-300/40"] { border-color: var(--ns-primary-border-mid); }
+[class~="text-blue-200"] { color: var(--ns-primary-text); }
+
+/* Print label preview: legacy text-slate-950 on white card → regular ink on screen
+   (print rules below force #111 with !important). */
+[class~="print-card"][class~="text-slate-950"] { color: var(--ns-text); }
+
+/* ----------------------------------------------------------------------------
+   NovaSpark components
+   ---------------------------------------------------------------------------- */
+@layer components {
+  /* Cards — white surface, 1px #E5E7EB border, radius-lg (12px), space-6 padding,
+     shadow-md; hover: shadow-lg + translateY(-2px). */
+  .ui-card, .ns-card {
+    border: 1px solid var(--ns-border);
+    border-radius: var(--ns-radius-lg);
+    background: var(--ns-surface);
+    padding: 1.5rem;
+    box-shadow: var(--ns-shadow-md);
+    transition: box-shadow var(--ns-anim-base) var(--ns-ease), transform var(--ns-anim-base) var(--ns-ease), border-color var(--ns-anim-base) var(--ns-ease);
+  }
+  .ui-card:hover, .ns-card--interactive:hover {
+    box-shadow: var(--ns-shadow-lg);
+    transform: translateY(-2px);
+  }
+  .ns-card--flat { box-shadow: none; }
+
+  /* Badges — rounded-full pills per NovaSpark badge palette */
+  .ns-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    border: 1px solid transparent;
+    border-radius: var(--ns-radius-full);
+    padding: 0.25rem 0.625rem;
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .ns-badge--default { background: var(--ns-neutral-bg); color: var(--ns-neutral-text); }
+  .ns-badge--primary { background: var(--ns-primary-soft); color: var(--ns-primary-text); }
+  .ns-badge--success { background: var(--ns-ok-bg); color: var(--ns-ok-text); }
+  .ns-badge--warning { background: var(--ns-warn-bg); color: var(--ns-warn-text); }
+  .ns-badge--danger { background: var(--ns-danger-bg); color: var(--ns-danger-text); }
+
+  /* Navigation — 240px sidebar, 64px top bar, 20px icons, 12px 16px items,
+     active = 3px Nova Blue left border + light blue background. */
+  .ns-nav-item {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    border-left: 3px solid transparent;
+    border-radius: var(--ns-radius-md);
+    padding: 0.75rem 1rem;
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--ns-text-secondary);
+    transition: background-color var(--ns-anim-base) var(--ns-ease), color var(--ns-anim-fast) var(--ns-ease-out), border-color var(--ns-anim-fast) var(--ns-ease-out);
+  }
+  .ns-nav-item:hover { background: var(--ns-primary-softer); color: var(--ns-primary-text); }
+  .ns-nav-item:focus-visible { outline: 2px solid var(--ns-blue); outline-offset: 2px; }
+  .ns-nav-item[aria-current="page"], .ns-nav-item--active {
+    border-left-color: var(--ns-blue);
+    background: var(--ns-primary-softer);
+    color: var(--ns-primary-text);
+    font-weight: 700;
+  }
+  .ns-nav-badge {
+    margin-left: auto;
+    border-radius: var(--ns-radius-full);
+    padding: 0.125rem 0.5rem;
+    font-size: 0.6875rem;
+    font-weight: 700;
+    background: var(--ns-neutral-bg);
+    color: var(--ns-neutral-text);
+  }
+  .ns-nav-item[aria-current="page"] .ns-nav-badge {
+    background: var(--ns-blue);
+    color: #ffffff;
+  }
+
+  /* Inputs — 40px MD height, 1px #D1D5DB border, radius-md, 12px 16px padding,
+     2px Nova Blue focus border. */
+  .ui-input, .ns-input {
+    margin-top: 0.375rem;
+    width: 100%;
+    min-height: 2.5rem;
+    border: 1px solid var(--ns-gray-300);
+    border-radius: var(--ns-radius-md);
+    background: var(--ns-surface);
+    padding: 0.5rem 1rem;
+    color: var(--ns-text);
+    outline: none;
+    transition: border-color var(--ns-anim-fast) var(--ns-ease-out), box-shadow var(--ns-anim-fast) var(--ns-ease-out);
+  }
+  .ui-input::placeholder { color: var(--ns-placeholder); }
+  .ui-input:focus, .ns-input:focus { border-color: var(--ns-blue); box-shadow: 0 0 0 1px var(--ns-blue); }
+  .ui-input:disabled { cursor: not-allowed; background: var(--ns-subtle); opacity: 0.6; }
+
+  /* Buttons — primary filled Nova Blue, radius-md, 40px MD height */
+  .ui-button-primary, .ns-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 2.5rem;
+    border-radius: var(--ns-radius-md);
+    padding: 0.625rem 1rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    transition: background-color var(--ns-anim-fast) var(--ns-ease-out), color var(--ns-anim-fast) var(--ns-ease-out), box-shadow var(--ns-anim-base) var(--ns-ease), transform var(--ns-anim-fast) var(--ns-ease-out);
+  }
+  .ui-button-primary { background: var(--ns-blue); color: #ffffff; }
+  .ui-button-primary:hover { background: var(--ns-blue-hover); }
+  .ui-button-primary:active { background: var(--ns-blue-active); }
+  .ui-button-primary:disabled { opacity: 0.4; cursor: not-allowed; }
+  .ui-button-primary:focus-visible, .ns-btn:focus-visible { outline: 2px solid var(--ns-blue); outline-offset: 2px; }
+
+  /* Alerts & toasts — spec badge palettes with 4px left accent */
+  .ns-alert-error { border-color: var(--ns-danger-border); background: var(--ns-danger-bg); color: var(--ns-danger-text-soft); }
+  .ns-alert-warning { border-color: var(--ns-warn-border); background: var(--ns-warn-bg); color: var(--ns-warn-text); }
+  .ns-alert-success { border-color: var(--ns-ok-border); background: var(--ns-ok-bg); color: var(--ns-ok-text-soft); }
+  .ns-alert-info { border-color: var(--ns-primary-border); background: var(--ns-primary-soft); color: var(--ns-primary-text-strong); }
+}
+
+/* Panels (existing scroll areas) */
+.supervisor-panel { min-height: 18rem; max-height: 34rem; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--ns-border-strong) transparent; }
+.supervisor-panel--primary { min-height: 22rem; max-height: 34rem; }
+.supervisor-panel--short { min-height: 16rem; max-height: 26rem; }
+.supervisor-panel--tall { min-height: 22rem; max-height: 38rem; }
+.supervisor-task-group { min-height: 14rem; max-height: 42rem; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--ns-border-strong) transparent; }
+.rack-status-only > div > div > p.text-xs.font-bold.text-slate-500 { display: none; }
+.rack-status-only > div > div > p:first-child { order: 2; }
+.rack-status-only > div > div > p:nth-child(2) { order: 1; }
+@media (max-width: 768px) {
+  .supervisor-panel--primary, .supervisor-panel--tall { max-height: 32rem; }
+  .supervisor-task-group { max-height: 34rem; }
+}
+
+/* Terminal movement page */
+.terminal-movement-page button:not(:disabled) { transition: transform var(--ns-anim-fast) var(--ns-ease-out), box-shadow var(--ns-anim-base) var(--ns-ease), filter var(--ns-anim-fast) var(--ns-ease-out), border-color var(--ns-anim-fast) var(--ns-ease-out), background-color var(--ns-anim-fast) var(--ns-ease-out); }
+.terminal-movement-page button:not(:disabled):hover { transform: translateY(-1px); box-shadow: var(--ns-shadow-md); }
 .terminal-movement-page button:not(:disabled):active { transform: translateY(0); box-shadow: none; }
 .terminal-movement-page button:disabled { cursor: not-allowed; }
-.movement-choice-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
-.movement-choice { position: relative; display: flex; min-height: 4.75rem; align-items: center; gap: .75rem; border: 1px solid var(--choice-border); border-radius: .875rem; background: var(--choice-bg); padding: .75rem 2.5rem .75rem .875rem; color: var(--choice-text); text-align: left; box-shadow: 0 2px 5px rgb(var(--choice-shadow) / .06); }
-.movement-choice:hover:not(:disabled) { border-color: var(--teal); background: var(--choice-hover); }
-.movement-choice[data-selected="true"] { border-color: var(--teal); background: color-mix(in srgb, var(--choice-hover) 86%, var(--teal)); box-shadow: 0 0 0 3px rgb(15 159 148 / .12), 0 5px 12px rgb(var(--choice-shadow) / .10); }
-.movement-choice[data-kind="trash"][data-selected="true"] { border-color: #e11d48; background: #fff1f2; box-shadow: 0 0 0 3px rgb(225 29 72 / .12), 0 5px 12px rgb(var(--choice-shadow) / .10); }
-.movement-choice-icon { display: grid; width: 2.5rem; height: 2.5rem; min-width: 2.5rem; place-items: center; border-radius: .75rem; background: var(--soft); color: var(--teal); }
-.movement-choice[data-kind="trash"] .movement-choice-icon { color: #e11d48; }
-.movement-choice-check { position: absolute; right: .75rem; top: .75rem; display: grid; min-height: 1.25rem; min-width: 1.25rem; place-items: center; border: 1px solid var(--choice-border); border-radius: 999px; color: white; }
-.movement-choice[data-selected="true"] .movement-choice-check { border-color: var(--teal); background: var(--teal); }
-.movement-choice[data-kind="trash"][data-selected="true"] .movement-choice-check { border-color: #e11d48; background: #e11d48; }
+.movement-choice-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
+.movement-choice { position: relative; display: flex; min-height: 4.75rem; align-items: center; gap: 0.75rem; border: 1px solid var(--choice-border); border-radius: var(--ns-radius-lg); background: var(--choice-bg); padding: 0.75rem 2.5rem 0.75rem 0.875rem; color: var(--choice-text); text-align: left; box-shadow: var(--ns-shadow-sm); transition: border-color var(--ns-anim-base) var(--ns-ease), background-color var(--ns-anim-base) var(--ns-ease), box-shadow var(--ns-anim-base) var(--ns-ease), transform var(--ns-anim-base) var(--ns-ease); }
+.movement-choice:hover:not(:disabled) { border-color: var(--ns-blue); background: var(--choice-hover); }
+.movement-choice:focus-visible { outline: 2px solid var(--ns-blue); outline-offset: 2px; }
+.movement-choice[data-selected="true"] { border-color: var(--ns-blue); background: color-mix(in srgb, var(--choice-hover) 86%, var(--ns-blue)); box-shadow: 0 0 0 3px rgb(37 99 235 / 0.14), var(--ns-shadow-md); }
+.movement-choice[data-kind="trash"][data-selected="true"] { border-color: var(--ns-danger-solid-hover); background: var(--ns-danger-bg); box-shadow: 0 0 0 3px rgb(239 68 68 / 0.14), var(--ns-shadow-md); }
+.movement-choice-icon { display: grid; width: 2.5rem; height: 2.5rem; min-width: 2.5rem; place-items: center; border-radius: var(--ns-radius-md); background: var(--ns-primary-softer); color: var(--ns-blue); }
+.movement-choice[data-kind="trash"] .movement-choice-icon { color: var(--ns-danger-solid); background: var(--ns-danger-bg); }
+.movement-choice-check { position: absolute; right: 0.75rem; top: 0.75rem; display: grid; min-height: 1.25rem; min-width: 1.25rem; place-items: center; border: 1px solid var(--choice-border); border-radius: var(--ns-radius-full); color: white; }
+.movement-choice[data-selected="true"] .movement-choice-check { border-color: var(--ns-blue); background: var(--ns-blue); }
+.movement-choice[data-kind="trash"][data-selected="true"] .movement-choice-check { border-color: var(--ns-danger-solid-hover); background: var(--ns-danger-solid-hover); }
 @media (max-width: 520px) { .movement-choice-group { grid-template-columns: 1fr; } }
-a, button, input, select, textarea { outline-offset: 3px; }
-:focus-visible { outline: 3px solid rgb(15 159 148 / .4); }
+
+/* Focus rings — 2px offset, Nova Blue */
+a, button, input, select, textarea { outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--ns-blue); outline-offset: 2px; }
+
+/* Motion — respect reduced-motion preference */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 @media print {
   @page { size: 50mm 20mm; margin: 0; }
   html, body { width: 50mm; min-width: 50mm; margin: 0 !important; padding: 0 !important; background: white; color: black; }
