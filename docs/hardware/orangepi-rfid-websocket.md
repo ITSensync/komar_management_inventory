@@ -209,7 +209,8 @@ Gateway sebaiknya melakukan reconnect dengan backoff ketika koneksi putus. Setel
 
 ## Batas keamanan
 
-- REST placement saat ini belum memiliki login/JWT; hanya digunakan untuk development/testing.
+- Akses REST memakai JWT (Bearer) untuk mobile dan cookie HttpOnly lewat BFF Next.js untuk dashboard web; orchestration/authorization ada di `apps/api/middleware/auth.js`, `apps/api/services/authService.js`, dan `apps/web/lib/bff-server.ts`.
+- Endpoint mobile memakai Bearer JWT role `site_employee`; `RFID_GATEWAY_TOKEN` tetap khusus WebSocket gateway.
 - Gateway WebSocket memakai token bersama dan WSS saat melewati internet.
 - Jangan menganggap Quick Tunnel sebagai kontrol akses production.
 - Jangan mencatat token di log atau mengirim token ke mobile.

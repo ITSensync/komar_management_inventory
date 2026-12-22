@@ -100,6 +100,8 @@ Semua endpoint di bawah memakai prefix `/api`, misalnya:
 GET http://localhost:3000/api/products
 ```
 
+Catatan autentikasi: seluruh endpoint `/api/*` kini mewajibkan `Authorization: Bearer <access_token>` kecuali `/health` dan `/api/auth/login|refresh|logout`. Dashboard web di repo ini tidak memanggil `/api` langsung; browser memakai BFF `/bff/*` dengan cookie `HttpOnly`. Klien mobile/direct memakai token dari `POST /api/auth/login` (lihat `docs/mobile/auth-integration.md`). Contoh `NEXT_PUBLIC_API_BASE_URL` di bawah hanya relevan untuk klien/alat bantu di luar dashboard web.
+
 ### 2.2 CORS untuk frontend pada origin berbeda
 
 Backend mengizinkan browser frontend dari origin pada environment backend `CORS_ORIGINS`. Default development adalah:

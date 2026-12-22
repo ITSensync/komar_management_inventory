@@ -109,6 +109,68 @@ const InventoryMovement = sequelize.define('InventoryMovement', {
   { fields: ['rfid_tag_id', 'created_at'] },
 ]));
 
+// Supervisor task dismissals are explicit and durable. A task can still be
+// recreated by the monitoring query later, but it remains hidden until the
+// supervisor reopens it or the record is removed by an administrator.
+const SupervisorTaskResolution = sequelize.define('SupervisorTaskResolution', {
+  id: uuid,
+  kind: { type: DataTypes.STRING(100), allowNull: false },
+  reference_id: { type: DataTypes.STRING(255), allowNull: false },
+  resolved_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+  resolved_by: { type: DataTypes.STRING(100), allowNull: true },
+  note: { type: DataTypes.STRING(500), allowNull: true },
+}, options('supervisor_task_resolutions', [
+  { unique: true, fields: ['kind', 'reference_id'] },
+  { fields: ['resolved_at'] },
+]));
+
+const User = sequelize.define('User', {
+  id: uuid,
+  username: { type: DataTypes.STRING(32), allowNull: false, unique: true },
+  name: { type: DataTypes.STRING(120), allowNull: false },
+  password_hash: { type: DataTypes.STRING(255), allowNull: false },
+  role: { type: DataTypes.ENUM('admin', 'supervisor', 'site_employee'), allowNull: false },
+  status: { type: DataTypes.ENUM('active', 'inactive'), allowNull: false, defaultValue: 'active' },
+  // Dinaikkan saat password diganti/di-reset atau saat refresh token disalahgunakan.
+  // Access token dengan versi lama langsung ditolak oleh middleware.
+  token_version: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false, defaultValue: 0 },
+  last_login_at: { type: DataTypes.DATE, allowNull: true },
+  password_changed_at: { type: DataTypes.DATE, allowNull: true },
+}, options('users', [
+  { fields: ['role', 'status'] },
+]));
+
+const RefreshToken = sequelize.define('RefreshToken', {
+  id: uuid,
+  user_id: { type: DataTypes.UUID, allowNull: false },
+  jti: { type: DataTypes.STRING(64), allowNull: false, unique: true },
+  family_id: { type: DataTypes.UUID, allowNull: false },
+  // Hanya hash SHA-256 yang disimpan; token mentah tidak pernah masuk database.
+  token_hash: { type: DataTypes.STRING(64), allowNull: false },
+  expires_at: { type: DataTypes.DATE, allowNull: false },
+  revoked_at: { type: DataTypes.DATE, allowNull: true },
+  replaced_by_jti: { type: DataTypes.STRING(64), allowNull: true },
+  ip_address: { type: DataTypes.STRING(64), allowNull: true },
+  user_agent: { type: DataTypes.STRING(255), allowNull: true },
+}, options('refresh_tokens', [
+  { fields: ['user_id'] },
+  { fields: ['family_id'] },
+  { fields: ['expires_at'] },
+]));
+
+const AuthAuditLog = sequelize.define('AuthAuditLog', {
+  id: uuid,
+  user_id: { type: DataTypes.UUID, allowNull: true },
+  username: { type: DataTypes.STRING(64), allowNull: true },
+  action: { type: DataTypes.STRING(64), allowNull: false },
+  ip_address: { type: DataTypes.STRING(64), allowNull: true },
+  user_agent: { type: DataTypes.STRING(255), allowNull: true },
+  metadata: { type: DataTypes.JSON, allowNull: true },
+}, options('auth_audit_logs', [
+  { fields: ['user_id', 'created_at'] },
+  { fields: ['action', 'created_at'] },
+]));
+
 const LabelPrintJob = sequelize.define('LabelPrintJob', {
   id: uuid,
   po_session_id: { type: DataTypes.UUID, allowNull: false },
@@ -337,4 +399,8 @@ module.exports = {
   RfidLifecycleEvent,
   Rack,
   InventoryMovement,
+  SupervisorTaskResolution,
+  User,
+  RefreshToken,
+  AuthAuditLog,
 };

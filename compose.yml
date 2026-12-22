@@ -69,6 +69,14 @@ services:
       RFID_READER_CODES: ${RFID_READER_CODES:-}
       RFID_LOG_LEVEL: ${RFID_LOG_LEVEL:-info}
       LOG_HEALTH_REQUESTS: ${LOG_HEALTH_REQUESTS:-false}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+      JWT_ACCESS_TTL: ${JWT_ACCESS_TTL:-15m}
+      JWT_REFRESH_TTL: ${JWT_REFRESH_TTL:-7d}
+      JWT_ISSUER: ${JWT_ISSUER:-komar-inventory}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-komar-api}
+      REFRESH_ROTATE_GRACE_SECONDS: ${REFRESH_ROTATE_GRACE_SECONDS:-30}
+      TRUST_PROXY: ${TRUST_PROXY:-1}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -103,10 +111,17 @@ services:
         NEXT_PUBLIC_RFID_WS_URL: ${NEXT_PUBLIC_RFID_WS_URL:-}
         NEXT_PUBLIC_RFID_PO_READER_CODE: ${NEXT_PUBLIC_RFID_PO_READER_CODE:-orangepi-reader-01}
         NEXT_PUBLIC_RFID_TERMINAL_READER_CODE: ${NEXT_PUBLIC_RFID_TERMINAL_READER_CODE:-orangepi-reader-02}
+        NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: ${NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN:-}
+        NEXT_PUBLIC_POSTHOG_HOST: ${NEXT_PUBLIC_POSTHOG_HOST:-https://us.i.posthog.com}
     environment:
       NODE_ENV: production
       PORT: 3001
       INTERNAL_API_BASE_URL: http://api:3000
+      # Hanya untuk verifikasi tanda tangan access token di proxy.ts (BFF).
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
+      JWT_ISSUER: ${JWT_ISSUER:-komar-inventory}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-komar-api}
+      COOKIE_SECURE: ${COOKIE_SECURE:-}
     depends_on:
       api:
         condition: service_healthy

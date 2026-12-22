@@ -64,27 +64,27 @@ Cloudflare Quick Tunnel dijalankan dari host yang menjalankan Docker:
 cloudflared tunnel --url http://127.0.0.1:3000
 ```
 
-Gunakan URL HTTPS yang dicetak `cloudflared` sebagai `API_BASE_URL`. URL Quick Tunnel bersifat sementara dan berubah ketika tunnel dibuat ulang. Tunnel tidak memiliki uptime guarantee dan endpoint REST saat ini belum memakai autentikasi, sehingga hanya untuk development/testing.
+Gunakan URL HTTPS yang dicetak `cloudflared` sebagai `API_BASE_URL`. URL Quick Tunnel bersifat sementara dan berubah ketika tunnel dibuat ulang. Tunnel tidak memiliki uptime guarantee, jadi hanya untuk development/testing.
 
-### Autentikasi fase sekarang
+### Autentikasi
 
-Pada fase placement ini, backend belum memiliki login, JWT, atau middleware autentikasi untuk REST API. Mobile **tidak perlu mengambil token dari repo FE/BE lain** dan tidak perlu mengirim header `Authorization`.
+Semua endpoint mobile sekarang wajib login JWT dengan role `site_employee`. Kontrak lengkap login, refresh, logout, ganti username/password, penyimpanan token di Keychain/Keystore, dan contoh `apiFetch` ada di dokumen terpisah: [auth-integration.md](auth-integration.md).
 
-Contoh request:
+Ringkasnya:
+
+1. Layar login memanggil `POST /api/auth/login` dengan `{ username, password }`.
+2. Simpan `refresh_token` di Keychain/Keystore; `access_token` hanya di memori.
+3. Setiap request menambahkan header `Authorization: Bearer <access_token>`.
+4. Jika `401`, panggil `POST /api/auth/refresh` satu kali lalu ulangi request; jika gagal, kembali ke layar login.
+5. `RFID_GATEWAY_TOKEN` tetap hanya untuk WebSocket gateway Orange Pi dan tidak boleh dimasukkan ke aplikasi mobile.
+
+Contoh request setelah login:
 
 ```ts
-fetch(`${API_BASE_URL}/api/mobile/racks?status=active`);
+const response = await apiFetch("/api/mobile/racks?status=active");
 ```
 
-Untuk request `POST`, cukup gunakan header:
-
-```http
-Content-Type: application/json
-```
-
-`RFID_GATEWAY_TOKEN` hanya digunakan untuk autentikasi koneksi WebSocket gateway Orange Pi/RFID reader. Token tersebut tidak boleh dimasukkan ke aplikasi mobile.
-
-Login, role site employee, access token, refresh token, dan pembatasan akses API adalah roadmap fase berikutnya. Jangan implementasikan auth pada flow placement saat ini.
+Untuk request `POST`, gunakan `Content-Type: application/json` dan `client_request_id` seperti pada kontrak flow di bawah.
 
 ## Flow P0
 
@@ -1098,7 +1098,7 @@ Aturan:
 6. Jangan gunakan ID yang sama untuk payload berbeda. Jika user mengubah rak atau daftar RFID, buat submission baru dengan ID baru.
 7. Untuk error `4xx` permanen, jangan retry otomatis; minta user memperbaiki data.
 
-AsyncStorage tidak boleh digunakan untuk JWT/token ketika autentikasi mobile ditambahkan. Gunakan secure storage untuk credential pada fase auth mendatang.
+AsyncStorage tidak boleh digunakan untuk JWT/token. Gunakan Keychain/Keystore untuk refresh token dan memori untuk access token sesuai [auth-integration.md](auth-integration.md).
 
 ## P0 checklist
 

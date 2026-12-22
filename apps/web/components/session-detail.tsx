@@ -8,6 +8,7 @@ import { ArrowLeft, Edit3, Plus, Printer, ScanLine, Trash2, Unlink } from "lucid
 import { api, type ApiEnvelope, type LabelPrintJob, type PackPlan, type PoSession, type PoSessionItem, type Product, getRepackRequirement, messageFromError } from "@/lib/api";
 import { Alert, ConfirmDialog, ErrorList, Field, PageState, StatusBadge, useToast } from "@/components/ui";
 import { RealtimeRfidScanner } from "@/components/rfid-realtime-scanner";
+import { RefreshButton } from "@/components/refresh-button";
 
 const card = "ui-card";
 const input = "ui-input";
@@ -25,15 +26,16 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
   const [products, setProducts] = useState<Product[]>([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [pending, setPending] = useState(false);
   const [itemForm, setItemForm] = useState<ItemForm>(emptyItem());
   const [editingItem, setEditingItem] = useState<PoSessionItem | null>(null);
   const [scanItem, setScanItem] = useState<PoSessionItem | null>(null);
   const [metadata, setMetadata] = useState({ reference_number: "", notes: "" });
-  const [confirm, setConfirm] = useState<{ title: string; description: string; label: string; success?: string; action: () => Promise<void> } | null>(null);
+  const [confirm, setConfirm] = useState<{ title: string; description: string; label: string; tone?: "danger" | "primary"; success?: string; action: () => Promise<void> } | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (initial = false) => {
+    if (initial) setLoading(true);
     try {
       const [detail, catalog] = await Promise.all([
         api<ApiEnvelope<PoSession>>(`/api/po-sessions/${sessionId}`),
@@ -47,10 +49,16 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
       setError(messageFromError(loadError));
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, [sessionId]);
 
-  useEffect(() => { void load(); }, [load]);
+  const refresh = async () => {
+    setRefreshing(true);
+    await load();
+  };
+
+  useEffect(() => { void load(true); }, [load]);
 
   const active = session?.status === "active";
   const updateItem = <K extends keyof ItemForm>(key: K, value: ItemForm[K]) => setItemForm((current) => ({ ...current, [key]: value }));
@@ -190,17 +198,20 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
   const allPrinted = items.length > 0 && items.every((item) => item.status === "printed");
 
   if (loading) return <PageState>Memuat detail session dari API…</PageState>;
-  if (!session) return <><ErrorList messages={[error || "Session tidak ditemukan."]} /><Link href="/app/admin/purchase-orders" className="mt-4 inline-block text-sm font-bold text-teal-300">Kembali ke daftar session</Link></>;
+  if (!session) return <><ErrorList messages={[error || "Session tidak ditemukan."]} /><Link href="/app/admin/purchase-orders" className="mt-4 inline-flex min-h-11 items-center text-sm font-bold text-teal-300">Kembali ke daftar session</Link></>;
 
   return <>
-    <Link href="/app/admin/purchase-orders" className="mb-5 inline-flex items-center gap-2 text-sm font-bold text-teal-300"><ArrowLeft size={16} /> Kembali ke session</Link>
+    <Link href="/app/admin/purchase-orders" className="mb-5 inline-flex min-h-11 items-center gap-2 text-sm font-bold text-teal-300"><ArrowLeft size={16} /> Kembali ke session</Link>
     <header className="flex flex-wrap items-start justify-between gap-4">
-      <div>
+      <div className="min-w-0">
         <p className="text-xs font-bold tracking-[.14em] text-teal-300">SESSION PO</p>
-        <h1 className="mt-1 font-mono text-2xl font-black md:text-3xl">{session.session_number}</h1>
+        <h1 className="mt-1 break-all font-mono text-2xl font-black md:text-3xl">{session.session_number}</h1>
         <p className="mt-2 text-sm text-slate-400">{session.reference_number || "Tanpa nomor referensi"}</p>
       </div>
-      <StatusBadge value={session.status} />
+      <div className="flex flex-wrap items-center gap-2">
+        <StatusBadge value={session.status} />
+        <RefreshButton onClick={refresh} loading={refreshing} />
+      </div>
     </header>
     <ErrorList messages={error ? [error] : []} />
 
@@ -210,10 +221,10 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
           <h2 className="font-bold">Urutan kerja wajib</h2>
           <p className="mt-1 text-sm text-slate-400">Tambah semua item → cetak semua label → tempel ke RFID → scan per item → selesaikan session.</p>
         </div>
-        <div className="grid grid-cols-3 gap-3 text-center">
-          <div className="rounded-lg bg-slate-800 px-3 py-2"><p className="text-lg font-black text-teal-200">{stats.labeled}/{stats.plans}</p><p className="text-xs text-slate-400">Label</p></div>
-          <div className="rounded-lg bg-slate-800 px-3 py-2"><p className="text-lg font-black text-teal-200">{stats.assigned}/{stats.plans}</p><p className="text-xs text-slate-400">RFID</p></div>
-          <div className="rounded-lg bg-slate-800 px-3 py-2"><p className="text-lg font-black text-teal-200">{items.filter((item) => item.status === "printed").length}/{items.length}</p><p className="text-xs text-slate-400">Item selesai</p></div>
+        <div className="grid grid-cols-3 gap-2 text-center sm:gap-3">
+          <div className="min-w-0 rounded-lg bg-slate-800 px-2 py-2 sm:px-3"><p className="text-lg font-black text-teal-200">{stats.labeled}/{stats.plans}</p><p className="text-xs text-slate-400">Label</p></div>
+          <div className="min-w-0 rounded-lg bg-slate-800 px-2 py-2 sm:px-3"><p className="text-lg font-black text-teal-200">{stats.assigned}/{stats.plans}</p><p className="text-xs text-slate-400">RFID</p></div>
+          <div className="min-w-0 rounded-lg bg-slate-800 px-2 py-2 sm:px-3"><p className="text-lg font-black text-teal-200">{items.filter((item) => item.status === "printed").length}/{items.length}</p><p className="text-xs text-slate-400">Item selesai</p></div>
         </div>
       </div>
       <div className="mt-4 rounded-lg border border-slate-700 bg-slate-950/35 p-4 text-sm">
@@ -234,30 +245,30 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
           <Field label="Catatan" hint="Catatan untuk seluruh session, misalnya barang datang bertahap atau instruksi pengecekan khusus. Boleh dikosongkan.">
             <textarea disabled={!active} value={metadata.notes} onChange={(event) => setMetadata({ ...metadata, notes: event.target.value })} placeholder="Contoh: Barang datang bertahap, cek fisik sebelum scan." className={`${input} min-h-24`} />
           </Field>
-          {active && <button disabled={pending} className="rounded-lg border border-teal-300/50 px-4 py-2 text-sm font-bold text-teal-200 disabled:opacity-50">Simpan metadata</button>}
+          {active && <button disabled={pending} className="min-h-11 w-full rounded-lg border border-teal-300/50 px-4 py-2 text-sm font-bold text-teal-200 disabled:opacity-50 sm:w-auto">Simpan metadata</button>}
         </form>
         <div className="mt-7 border-t border-slate-700 pt-5">
           <h3 className="font-bold">Aksi session</h3>
           <p className="mt-1 text-sm text-slate-400">Label dicetak massal dulu, lalu scan per item. Session hanya ditutup manual setelah seluruh item printed.</p>
-          {active && <div className="mt-4 flex flex-wrap gap-3">
+          {active && <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:gap-3">
             <button
               disabled={pending || stats.unprinted === 0}
               onClick={() => void createSessionPrintJob()}
-              className="inline-flex items-center gap-2 rounded-lg bg-teal-300 px-4 py-2 text-sm font-bold text-slate-950 disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-teal-300 px-4 py-2 text-sm font-bold text-slate-950 disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
             >
               <Printer size={16} /> Cetak semua label{stats.unprinted > 0 ? ` (${stats.unprinted})` : ""}
             </button>
             <button
               disabled={!allPrinted || pending}
-              onClick={() => setConfirm({ title: "Selesaikan session?", description: "Session selesai bersifat read-only. Pastikan semua label sudah dicetak dan seluruh RFID sudah discan.", label: "Selesaikan session", success: "Session berhasil diselesaikan.", action: () => api(`/api/po-sessions/${session.id}/complete`, { method: "POST" }) })}
-              className="rounded-lg bg-teal-300 px-4 py-2 text-sm font-bold text-slate-950 disabled:cursor-not-allowed disabled:opacity-40"
+              onClick={() => setConfirm({ title: "Selesaikan session?", description: "Session selesai bersifat read-only. Pastikan semua label sudah dicetak dan seluruh RFID sudah discan.", label: "Selesaikan session", tone: "primary", success: "Session berhasil diselesaikan.", action: () => api(`/api/po-sessions/${session.id}/complete`, { method: "POST" }) })}
+              className="min-h-11 w-full rounded-lg bg-teal-300 px-4 py-2 text-sm font-bold text-slate-950 disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
             >
               Selesaikan session
             </button>
             <button
               disabled={pending}
               onClick={() => setConfirm({ title: "Batalkan session?", description: "Session yang sudah memiliki label tercetak tidak dapat dibatalkan otomatis oleh server.", label: "Batalkan session", success: "Session berhasil dibatalkan.", action: () => api(`/api/po-sessions/${session.id}/cancel`, { method: "POST" }) })}
-              className="rounded-lg border border-red-300/50 px-4 py-2 text-sm font-bold text-red-100 disabled:opacity-50"
+              className="min-h-11 w-full rounded-lg border border-red-300/50 px-4 py-2 text-sm font-bold text-red-100 disabled:opacity-50 sm:w-auto"
             >
               Batalkan session
             </button>
@@ -272,7 +283,7 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
             <h2 className="font-bold">{editingItem ? "Ubah item" : "Tambah barang"}</h2>
             <p className="mt-1 text-sm text-slate-400">Item baru boleh ditambahkan kapan saja selama session aktif, lalu cetak labelnya sebelum scan.</p>
           </div>
-          {editingItem && <button onClick={startAdd} className="text-sm font-bold text-teal-300">Batal edit</button>}
+          {editingItem && <button onClick={startAdd} className="inline-flex min-h-11 items-center text-sm font-bold text-teal-300">Batal edit</button>}
         </div>
         {active ? <form onSubmit={saveItem} className="mt-4 grid gap-4 md:grid-cols-2">
           <Field label="Produk" required hint="Pilih produk aktif dari katalog. Saat dipilih, ukuran repack otomatis terisi mengikuti pengaturan produk.">
@@ -318,7 +329,7 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
           </div>
           <div className="md:col-span-2">
             {expiryMissing && <Alert variant="warning" className="mb-3">Tanggal expiry wajib diisi untuk produk <strong>{selectedProduct?.name}</strong>. Item belum bisa ditambahkan sebelum tanggal diisi.</Alert>}
-            <button disabled={pending || requirement === null} className="inline-flex items-center gap-2 rounded-lg bg-teal-300 px-4 py-2 text-sm font-bold text-slate-950 disabled:opacity-50">
+            <button disabled={pending || requirement === null} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-teal-300 px-4 py-2 text-sm font-bold text-slate-950 disabled:opacity-50 sm:w-auto">
               <Plus size={16} />{editingItem ? "Simpan item" : "Tambah barang"}
             </button>
           </div>
@@ -351,7 +362,7 @@ export function SessionDetailPage({ sessionId }: { sessionId: string }) {
       </div>
     </section>
     {scanItem && <Scanner item={scanItem} onClose={() => setScanItem(null)} onSaved={load} />}
-    {confirm && <ConfirmDialog title={confirm.title} description={confirm.description} confirmLabel={confirm.label} onClose={() => setConfirm(null)} onConfirm={() => void runConfirm()} pending={pending} />}
+    {confirm && <ConfirmDialog title={confirm.title} description={confirm.description} confirmLabel={confirm.label} tone={confirm.tone} onClose={() => setConfirm(null)} onConfirm={() => void runConfirm()} pending={pending} />}
   </>;
 }
 
@@ -394,28 +405,30 @@ function ItemCard({ item, active, pending, onEdit, onDelete, onScan, onPrint, on
       <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">Isi repack</p><p className="mt-1 text-xl font-black">{item.min_outbound_units} {unit}</p></div>
     </div>
 
-    {active && <div className="mt-4 flex flex-wrap gap-3">
+    {active && <div className="mt-4 flex flex-wrap gap-2 sm:gap-3">
       {!hasAssignments && !hasPrintedLabels && <>
-        <button disabled={pending} onClick={onEdit} className="inline-flex items-center gap-2 rounded-lg border border-slate-600 px-3 py-2 text-sm font-bold hover:border-teal-300"><Edit3 size={15} /> Ubah</button>
-        <button disabled={pending} onClick={onDelete} className="inline-flex items-center gap-2 rounded-lg border border-red-300/40 px-3 py-2 text-sm font-bold text-red-100"><Trash2 size={15} /> Hapus</button>
+        <button disabled={pending} onClick={onEdit} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-slate-600 px-3 py-2 text-sm font-bold hover:border-teal-300"><Edit3 size={15} /> Ubah</button>
+        <button disabled={pending} onClick={onDelete} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-red-300/40 px-3 py-2 text-sm font-bold text-red-100"><Trash2 size={15} /> Hapus</button>
       </>}
-      {canScan && <button disabled={pending} onClick={onScan} className="inline-flex items-center gap-2 rounded-lg bg-teal-300 px-3 py-2 text-sm font-bold text-slate-950"><ScanLine size={16} /> Scan RFID</button>}
-      {canPrintItem && <button disabled={pending} onClick={onPrint} className="inline-flex items-center gap-2 rounded-lg bg-teal-300 px-3 py-2 text-sm font-bold text-slate-950"><Printer size={16} /> Buat Label</button>}
+      {canScan && <button disabled={pending} onClick={onScan} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-teal-300 px-3 py-2 text-sm font-bold text-slate-950"><ScanLine size={16} /> Scan RFID</button>}
+      {canPrintItem && <button disabled={pending} onClick={onPrint} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-teal-300 px-3 py-2 text-sm font-bold text-slate-950"><Printer size={16} /> Buat Label</button>}
       {item.status === "pending_tags" && labeled === 0 && !hasAssignments && <span className="inline-flex items-center rounded-lg border border-amber-300/40 px-3 py-2 text-xs font-semibold text-amber-100">Cetak label lebih dulu melalui tombol “Cetak semua label”.</span>}
     </div>}
 
     {plans.length > 0 && <div className="mt-5 overflow-x-auto">
-      <table className="w-full min-w-[720px] text-left text-xs">
+      <table className="responsive-table w-full min-w-[720px] text-left text-xs">
         <thead className="border-b border-slate-700 text-slate-400"><tr><th className="py-2">Paket</th><th className="py-2">Unit</th><th className="py-2">UID RFID</th><th className="py-2">Label</th><th className="py-2">Status</th><th className="py-2 text-right">Aksi</th></tr></thead>
         <tbody>{plans.map((plan) => <tr key={plan.id} className="border-b border-slate-800">
-          <td className="py-3">#{plan.sequence_number}</td>
-          <td className="py-3">{plan.units} {unit}</td>
-          <td className="py-3 font-mono text-teal-100">{plan.rfidTag?.rfid_number ?? "—"}</td>
-          <td className="py-3">{planHasLabel(plan) ? <span className="font-semibold text-teal-200">Tercetak</span> : <span className="text-slate-500">Belum</span>}</td>
-          <td className="py-3"><StatusBadge value={plan.status} /></td>
-          <td className="py-3 text-right">
-            {active && plan.rfidTag && <button disabled={pending} onClick={() => onRelease(plan)} className="mr-3 inline-flex items-center gap-1 font-bold text-amber-200"><Unlink size={13} /> Lepas</button>}
-            {planHasLabel(plan) && <button disabled={pending} onClick={() => onReprint(plan)} className="font-bold text-teal-300">Cetak ulang</button>}
+          <td className="py-3" data-label="Paket">#{plan.sequence_number}</td>
+          <td className="py-3" data-label="Unit">{plan.units} {unit}</td>
+          <td className="py-3 font-mono text-teal-100" data-label="UID RFID">{plan.rfidTag?.rfid_number ?? "—"}</td>
+          <td className="py-3" data-label="Label">{planHasLabel(plan) ? <span className="font-semibold text-teal-200">Tercetak</span> : <span className="text-slate-500">Belum</span>}</td>
+          <td className="py-3" data-label="Status"><StatusBadge value={plan.status} /></td>
+          <td className="py-3 text-right" data-label="Aksi">
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {active && plan.rfidTag && <button disabled={pending} onClick={() => onRelease(plan)} className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-amber-300/40 px-2.5 font-bold text-amber-200"><Unlink size={13} /> Lepas</button>}
+              {planHasLabel(plan) && <button disabled={pending} onClick={() => onReprint(plan)} className="inline-flex min-h-10 items-center rounded-lg border border-teal-300/50 px-2.5 font-bold text-teal-300">Cetak ulang</button>}
+            </div>
           </td>
         </tr>)}</tbody>
       </table>
