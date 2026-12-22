@@ -1042,7 +1042,7 @@ async function attention({ expiry, inventory, rackStock }) {
     packNotPlaced,
     ...purchaseOrders,
     printFailures,
-    ...tags.filter((tagGroup) => !['tag_detach_pending', 'tag_inspection'].includes(tagGroup.kind)),
+    ...tags.filter((tagGroup) => tagGroup && !['tag_detach_pending', 'tag_inspection'].includes(tagGroup.kind)),
     ...expiryGroups(expiry),
     expiryMissing,
     rackInactiveGroup(rackStock),
