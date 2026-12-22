@@ -7,11 +7,13 @@ const swaggerUi = require('swagger-ui-express');
 const sequelize = require('./config/database');
 require('./models');
 const rfidRoutes = require('./routes/rfidRoutes');
+const authRoutes = require('./routes/authRoutes');
 const productRoutes = require('./routes/productRoutes');
 const poSessionRoutes = require('./routes/poSessionRoutes');
 const rackRoutes = require('./routes/rackRoutes');
 const placementRoutes = require('./routes/placementRoutes');
 const stocktakeRoutes = require('./routes/stocktakeRoutes');
+const supervisorMonitoringRoutes = require('./routes/supervisorMonitoringRoutes');
 const errorHandler = require('./middleware/errorHandler');
 const requestLogger = require('./middleware/requestLogger');
 const readerSocketService = require('./services/readerSocketService');
@@ -25,6 +27,12 @@ const allowedOrigins = (process.env.CORS_ORIGINS || 'http://localhost:3001,http:
   .split(',')
   .map((origin) => origin.trim())
   .filter(Boolean);
+
+// Rate limit login membutuhkan IP klien asli saat API berada di balik Apache/Next.js.
+const trustProxy = process.env.TRUST_PROXY;
+if (trustProxy) {
+  app.set('trust proxy', /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy === 'true');
+}
 
 // Middleware
 app.use(cors({
@@ -43,12 +51,14 @@ app.use(express.urlencoded({ extended: true }));
 app.use(requestLogger);
 
 // Routes
+app.use('/api', authRoutes);
 app.use('/api', rfidRoutes);
 app.use('/api', productRoutes);
 app.use('/api', poSessionRoutes);
 app.use('/api', rackRoutes);
 app.use('/api', placementRoutes);
 app.use('/api', stocktakeRoutes);
+app.use('/api', supervisorMonitoringRoutes);
 
 // Health check endpoint
 app.get('/health', (req, res) => {

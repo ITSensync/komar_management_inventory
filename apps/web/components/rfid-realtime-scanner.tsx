@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, type ApiEnvelope, type PoSessionItem, type RfidProgress, type ScanError, type ScanResponse } from "@/lib/api";
 import { Alert, Field, useToast } from "@/components/ui";
+import { useDialogFocus } from "@/lib/dialog";
 
 type ScanSession = { id: string; po_session_item_id: string; reader_code: string; status: string; expires_at: string };
 type SocketMessage = {
@@ -73,6 +74,7 @@ function connectionHelp(message: string) {
 export function RealtimeRfidScanner({ item, onClose, onSaved }: { item: PoSessionItem; onClose: () => void; onSaved: () => Promise<void> }) {
   const toast = useToast();
   const socketRef = useRef<WebSocket | null>(null);
+  const dialogRef = useRef<HTMLElement>(null);
   const scanSessionRef = useRef<string | null>(null);
   const stoppingRef = useRef(false);
   const [progress, setProgress] = useState<RfidProgress | null>(null);
@@ -116,6 +118,14 @@ export function RealtimeRfidScanner({ item, onClose, onSaved }: { item: PoSessio
     socketRef.current?.close();
     socketRef.current = null;
   }, []);
+
+  const requestClose = useCallback(() => {
+    if (starting) return;
+    void stop();
+    onClose();
+  }, [onClose, starting, stop]);
+
+  useDialogFocus(dialogRef, requestClose, starting);
 
   useEffect(() => {
     let cancelled = false;
@@ -284,5 +294,47 @@ export function RealtimeRfidScanner({ item, onClose, onSaved }: { item: PoSessio
     };
   }, [item.id, item.product_name_snapshot, loadProgress, onSaved, pushFeedback, stop, toast]);
 
-  return <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/80 p-4"><section className="mx-auto my-6 w-full max-w-3xl rounded-xl border border-slate-600 bg-slate-900 p-5 shadow-2xl shadow-slate-950/30"><div className="flex items-start justify-between gap-4"><div><p className="text-xs font-bold tracking-[.14em] text-teal-300">REALTIME RFID SCAN</p><h2 className="mt-1 text-xl font-bold">{item.product_name_snapshot}</h2><p className="mt-1 text-sm text-slate-400">{progress ? `${progress.assigned_rfid_count} / ${progress.required_rfid_count} terpasang · ${progress.remaining_rfid_count} tersisa` : "Memuat progres…"}</p></div><button disabled={starting} onClick={() => { void stop(); onClose(); }} className="rounded-lg border border-slate-600 px-3 py-2 text-sm font-semibold disabled:opacity-50">Tutup</button></div><Alert variant="info" className="mt-5"><p className="text-xs uppercase tracking-wide opacity-70">Status koneksi</p><p className="mt-1 font-bold">{connection}</p>{session && <p className="mt-1 font-mono text-xs opacity-70">scan session: {session.id}</p>}</Alert>{connectionError && <Alert variant="error" title={connectionErrorKind === "session" ? "Session aktif" : connectionErrorKind === "validation" ? "Scan ditolak" : "Koneksi terputus"} className="mt-4"><p>{connectionError}</p></Alert>}{feedback && <Alert variant={feedback.kind === "success" ? "success" : "error"} title={`${feedback.label} · ${feedback.uid}`} className="mt-4"><p className="font-semibold">{feedback.message}</p></Alert>}<div className="mt-4 rounded-lg bg-slate-800 p-4"><p className="font-bold">Cara penggunaan</p><p className="mt-1 text-sm text-slate-400">Pastikan label item sudah dicetak dan ditempel ke RFID, reader Orange Pi aktif, lalu dekatkan tag RFID satu per satu. UID valid akan langsung disimpan; item selesai setelah seluruh RFID terpasang.</p></div>{history.length > 0 && <div className="mt-4 rounded-lg bg-slate-800 p-4"><p className="font-bold">Riwayat scan</p><div className="mt-3 space-y-2">{history.map((entry, index) => <div key={`${entry.uid}-${index}`} className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-700 pb-2 text-sm last:border-0 last:pb-0"><span className={`font-black ${entry.kind === "success" ? "text-emerald-300" : "text-red-300"}`}>{errorLabel(entry.kind)}</span><span className="font-mono text-slate-300">{entry.uid}</span><span className="w-full text-slate-400">{entry.message}</span></div>)}</div></div>}<Field className="mt-5 block text-sm font-semibold" label="Reader code" hint="Reader code harus sama dengan konfigurasi gateway Orange Pi."><input disabled value={session?.reader_code || process.env.NEXT_PUBLIC_RFID_PO_READER_CODE || "orangepi-reader-01"} className={input}/></Field></section></div>;
+  return <div
+    className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/80 p-4"
+    onMouseDown={(event) => {
+      if (event.target === event.currentTarget) requestClose();
+    }}
+  >
+<section
+  ref={dialogRef}
+  tabIndex={-1}
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby="rfid-scanner-title"
+  className="mx-auto my-4 w-full max-w-3xl rounded-xl border border-slate-600 bg-slate-900 p-4 shadow-2xl shadow-slate-950/30 outline-none sm:my-6 sm:p-5"
+>
+<div className="flex items-start justify-between gap-3">
+<div className="min-w-0">
+<p className="text-xs font-bold tracking-[.14em] text-teal-300">REALTIME RFID SCAN</p>
+<h2 id="rfid-scanner-title" className="mt-1 break-words text-xl font-bold">{item.product_name_snapshot}</h2>
+<p className="mt-1 text-sm text-slate-400">{progress ? `${progress.assigned_rfid_count} / ${progress.required_rfid_count} terpasang · ${progress.remaining_rfid_count} tersisa` : "Memuat progres…"}</p>
+</div>
+<button disabled={starting} onClick={requestClose} className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg border border-slate-600 px-3 py-2 text-sm font-semibold disabled:opacity-50">Tutup</button>
+</div>
+<Alert variant="info" className="mt-5">
+<p className="text-xs uppercase tracking-wide opacity-70">Status koneksi</p>
+<p className="mt-1 font-bold">{connection}</p>{session && <p className="mt-1 font-mono text-xs opacity-70">scan session: {session.id}</p>}</Alert>{connectionError && <Alert variant="error" title={connectionErrorKind === "session" ? "Session aktif" : connectionErrorKind === "validation" ? "Scan ditolak" : "Koneksi terputus"} className="mt-4">
+<p>{connectionError}</p>
+</Alert>}{feedback && <Alert variant={feedback.kind === "success" ? "success" : "error"} title={`${feedback.label} · ${feedback.uid}`} className="mt-4">
+<p className="font-semibold">{feedback.message}</p>
+</Alert>}<div className="mt-4 rounded-lg bg-slate-800 p-4">
+<p className="font-bold">Cara penggunaan</p>
+<p className="mt-1 text-sm text-slate-400">Pastikan label item sudah dicetak dan ditempel ke RFID, reader Orange Pi aktif, lalu dekatkan tag RFID satu per satu. UID valid akan langsung disimpan; item selesai setelah seluruh RFID terpasang.</p>
+</div>{history.length > 0 && <div className="mt-4 rounded-lg bg-slate-800 p-4">
+<p className="font-bold">Riwayat scan</p>
+<div className="mt-3 space-y-2">{history.map((entry, index) => <div key={`${entry.uid}-${index}`} className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-700 pb-2 text-sm last:border-0 last:pb-0">
+<span className={`font-black ${entry.kind === "success" ? "text-emerald-300" : "text-red-300"}`}>{errorLabel(entry.kind)}</span>
+<span className="break-all font-mono text-slate-300">{entry.uid}</span>
+<span className="w-full text-slate-400">{entry.message}</span>
+</div>)}</div>
+</div>}<Field className="mt-5 block text-sm font-semibold" label="Reader code" hint="Reader code harus sama dengan konfigurasi gateway Orange Pi.">
+<input disabled value={session?.reader_code || process.env.NEXT_PUBLIC_RFID_PO_READER_CODE || "orangepi-reader-01"} className={input}/>
+</Field>
+</section>
+</div>;
 }

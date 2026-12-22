@@ -7,7 +7,7 @@
 | `mysql` | MySQL 8 | Data persisten | Tidak diekspos |
 | `migrate` | Node.js/Sequelize | Menyiapkan schema sebelum API hidup | Tidak ada |
 | `api` | Express.js | Aturan bisnis, database, OpenAPI | 3000 |
-| `web` | Next.js | Dashboard dan proxy browser `/api` | 3001 |
+| `web` | Next.js | Dashboard, BFF `/bff/*` (cookie HttpOnly), guard halaman | 3001 |
 
 Pada development, Docker mem-publish API ke `127.0.0.1:3000` dan web ke
 `127.0.0.1:3001`. Client di luar host tidak dapat memakai hostname Docker
@@ -16,10 +16,40 @@ Pada development, Docker mem-publish API ke `127.0.0.1:3000` dan web ke
 ## Alur request web
 
 ```text
-Browser -> http://localhost:3001/api/* -> Next.js rewrite -> http://api:3000/api/* -> MySQL
+Browser (cookie HttpOnly) -> Next.js /bff/* -> (Bearer JWT internal) -> http://api:3000/api/* -> MySQL
+Browser (mobile app)      -> /api/* langsung (Bearer JWT) -> api:3000
 ```
 
-`api` adalah hostname jaringan Docker internal. Karena browser tidak dapat menjangkaunya, kode frontend hanya memakai path relatif `/api`. CORS tetap dikonfigurasi pada API untuk klien langsung seperti aplikasi mobile atau tooling lokal.
+`api` adalah hostname jaringan Docker internal. Browser web tidak pernah memegang
+token: Next.js BFF (`/bff`) menyimpan access token dan refresh token di cookie
+`HttpOnly`, `Secure`, `SameSite=Lax` (`__Host-komar_at` dan `__Secure-komar_rt`
+saat production; nama tanpa prefix saat development HTTP), lalu memanggil API
+internal dengan header `Authorization: Bearer`. Jika access token kedaluwarsa,
+BFF melakukan refresh single-flight, merotasi token, dan mengulang request satu
+kali.
+
+`apps/web/proxy.ts` (pengganti middleware Next.js 16) memverifikasi access token
+dengan `jose` untuk mengarahkan halaman: `admin` hanya ke `/app/admin/*`,
+`supervisor` hanya ke `/app/supervisor/*`, keduanya boleh ke `/app/akun`, dan
+`site_employee` ditolak di web. Otorisasi sebenarnya tetap ditegakkan API pada
+setiap request.
+
+Akun memakai `username` + `password` (Argon2id). Access token JWT HS256 berlaku
+15 menit, refresh token 7 hari dengan rotasi dan deteksi reuse (hash SHA-256
+disimpan di `refresh_tokens`). Perubahan password menaikkan `token_version` dan
+mencabut semua sesi. CORS tetap dikonfigurasi pada API untuk aplikasi mobile dan
+tooling lokal.
+
+## Peran dan batas akses
+
+| Peran | Akses |
+| --- | --- |
+| `admin` | Area web `/app/admin/*` dan API katalog produk, session PO, label, master rak, RFID tulis, terminal outbound/trash, history RFID (baca). Tidak boleh membuka area/API supervisor. |
+| `supervisor` | Area web `/app/supervisor/*` read-only + resolve task, monitoring `/api/supervisor/*`, detail stocktake baca, history RFID baca. Tidak boleh mengubah katalog, PO, rak, atau RFID. |
+| `site_employee` | Hanya API mobile (`/api/mobile/*` operasional, `/api/auth/me/*`). Ditolak di dashboard web (`403 WEB_ROLE_NOT_ALLOWED`). |
+
+Akun dibuat developer lewat CLI di `apps/api/scripts/authCli.js`. Tidak ada
+registrasi mandiri atau UI manajemen user.
 
 ## Alur realtime RFID
 
@@ -102,9 +132,9 @@ wss://<api-tunnel>.trycloudflare.com/ws
 
 Jika dashboard web juga perlu diakses dari luar host, buat tunnel terpisah ke
 port `3001`. URL FE tidak boleh digunakan untuk WebSocket hardware. Quick Tunnel
-bersifat sementara, URL dapat berubah, tidak memiliki uptime guarantee, dan
-endpoint REST saat ini belum memakai login/JWT; karena itu hanya untuk
-development/testing, bukan production.
+bersifat sementara, URL dapat berubah, dan tidak memiliki uptime guarantee; jaga
+`COOKIE_SECURE`/CORS sesuai origin tunnel. Hanya untuk development/testing,
+bukan production.
 
 ## Startup Docker
 
@@ -118,16 +148,19 @@ development/testing, bukan production.
 Implementasi aktif saat ini berfokus pada katalog produk, session PO, assignment RFID,
 label, scan realtime, master rack, placement, relocation, outbound, trash, dan reuse
 RFID melalui lifecycle pack plan. Schema aktif
-hanya terdiri dari tabel-tabel pada ERD current scope. Autentikasi JWT,
-role/authorization, multi-site, mobile warehouse, receiving, opname, serta audit
-trail lengkap masih merupakan target fase berikutnya; fitur tersebut tidak boleh
-dianggap tersedia hanya karena tercantum pada PRD.
+terdiri dari tabel-tabel pada ERD current scope ditambah tabel autentikasi
+(`users`, `refresh_tokens`, `auth_audit_logs`). Multi-site, mobile warehouse,
+receiving, opname, serta audit trail lengkap masih merupakan target fase
+berikutnya; fitur tersebut tidak boleh dianggap tersedia hanya karena tercantum
+pada PRD.
 
-API saat ini tidak boleh diekspos ke internet tanpa lapisan autentikasi dan otorisasi
-yang sesuai. `RFID_GATEWAY_TOKEN` hanya mengamankan handshake WebSocket gateway
-Orange Pi; token tersebut bukan autentikasi REST dan tidak boleh dikirim ke mobile.
-Cloudflare Tunnel menyediakan transport HTTPS/WSS, bukan pengganti login,
-authorization, atau audit akses.
+Semua endpoint REST kecuali `/health`, `/api/auth/login`, `/api/auth/refresh`,
+dan `/api/auth/logout` mewajibkan `Authorization: Bearer <access_token>`.
+`requireAuth` memverifikasi JWT dan mengecek status user + `token_version` di
+database setiap request; `requireRole` menolak role yang tidak sesuai dengan
+`403 FORBIDDEN`. `RFID_GATEWAY_TOKEN` hanya mengamankan handshake WebSocket
+gateway Orange Pi; token tersebut bukan autentikasi REST dan tidak boleh dikirim
+ke mobile. Login dan refresh memiliki rate limit per IP/username.
 
 ## Sumber kebenaran
 

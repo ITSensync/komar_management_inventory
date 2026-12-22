@@ -12,7 +12,8 @@ Internet
    ▼
 Apache + certbot (host VPS)
    ├── /            → 127.0.0.1:3001  (web / Next.js)
-   ├── /api/*       → 127.0.0.1:3000  (api / Express)
+   ├── /bff/*       → 127.0.0.1:3001  (BFF web: cookie HttpOnly → API)
+   ├── /api/*       → 127.0.0.1:3000  (api / Express, JWT Bearer untuk mobile)
    ├── /ws          → 127.0.0.1:3000  (WebSocket gateway + realtime)
    └── /health      → 127.0.0.1:3000  (health check API)
 
@@ -66,6 +67,10 @@ Isi minimal:
 - `API_BIND=127.0.0.1` dan `WEB_BIND=127.0.0.1` (default aman di production).
 - `DB_PASSWORD` dan `MYSQL_ROOT_PASSWORD` dengan password kuat.
 - `RFID_GATEWAY_TOKEN` dengan token acak panjang.
+- `JWT_ACCESS_SECRET` dan `JWT_REFRESH_SECRET` dengan dua nilai acak berbeda, masing-masing minimal 32 karakter. Buat dengan:
+  `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`.
+- `COOKIE_SECURE=true` (wajib untuk HTTPS production; `false` hanya untuk development `http://localhost`).
+- `JWT_ACCESS_TTL=15m`, `JWT_REFRESH_TTL=7d`, `REFRESH_ROTATE_GRACE_SECONDS=30`, `TRUST_PROXY=1` (default aman).
 - `CORS_ORIGINS=https://rfid-inventory.getsensync.com`.
 - `NEXT_PUBLIC_RFID_WS_URL=wss://rfid-inventory.getsensync.com/ws`.
 
@@ -90,6 +95,19 @@ Cek dari host:
 curl http://127.0.0.1:3000/health
 curl http://127.0.0.1:3001/health
 ```
+
+Buat akun awal melalui CLI (password diminta interaktif):
+
+```bash
+docker compose exec api npm run auth:create-user -- --username admin_gudang --role admin --name "Admin Gudang"
+docker compose exec api npm run auth:create-user -- --username supervisor_gudang --role supervisor --name "Supervisor Gudang"
+docker compose exec api npm run auth:create-user -- --username petugas_gudang --role site_employee --name "Petugas Gudang"
+docker compose exec api npm run auth:list-users
+```
+
+Perintah lain: `auth:reset-password -- --username <user>` dan
+`auth:set-status -- --username <user> --status inactive`. Akun hanya dibuat
+lewat CLI developer; tidak ada halaman registrasi atau manajemen user di web.
 
 Jangan gunakan `docker compose down -v` di production karena menghapus volume
 database.
@@ -123,8 +141,20 @@ Cek HTTPS:
 
 ```bash
 curl https://rfid-inventory.getsensync.com/health
-curl "https://rfid-inventory.getsensync.com/api/mobile/racks?status=active"
+curl https://rfid-inventory.getsensync.com/login
+# Tanpa token harus 401 (membuktikan auth aktif):
+curl -i "https://rfid-inventory.getsensync.com/api/mobile/racks?status=active"
 ```
+
+Cek login mobile (token tidak disimpan ke shell history production; contoh):
+
+```bash
+curl -s -X POST https://rfid-inventory.getsensync.com/api/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"petugas_gudang","password":"<password>"}'
+```
+
+Cek halaman admin/supervisor di browser: login lewat `/login`, pastikan cookie `__Host-komar_at` dan `__Secure-komar_rt` ber-flag `HttpOnly; Secure; SameSite=Lax`. Akun `site_employee` harus ditolak di web (`403 WEB_ROLE_NOT_ALLOWED`).
 
 Cek WebSocket:
 
@@ -145,6 +175,9 @@ Build release:
 ```powershell
 .\scripts\build-apk-release.ps1
 ```
+
+Kontrak auth mobile lengkap (login, refresh single-flight, penyimpanan token
+Keychain/Keystore, error code) ada di `docs/mobile/auth-integration.md`.
 
 Catatan: release APK saat ini ditandatangani debug keystore. Untuk distribusi
 produksi, buat keystore resmi dan ubah `signingConfigs.release` di
@@ -181,12 +214,13 @@ docker compose exec -T mysql sh -c \
 
 ## 9. Verifikasi
 
-- [ ] `https://rfid-inventory.getsensync.com` membuka dashboard.
+- [ ] `https://rfid-inventory.getsensync.com` membuka halaman login (belum bisa akses dashboard tanpa login).
 - [ ] `/health` mengembalikan `{"status":"OK"}`.
-- [ ] `/api/mobile/racks?status=active` mengembalikan JSON.
+- [ ] `/api/mobile/racks?status=active` tanpa token mengembalikan `401`, dengan Bearer `site_employee` mengembalikan JSON.
+- [ ] Admin tidak bisa membuka `/app/supervisor/*` dan mendapat `403` di `/api/supervisor/*`; supervisor tidak bisa membuka `/app/admin/*`.
 - [ ] `wss://rfid-inventory.getsensync.com/ws` bisa connect.
-- [ ] Realtime scan dashboard menampilkan UID.
-- [ ] Mobile preview dan submit placement berhasil.
+- [ ] Realtime scan dashboard menampilkan UID setelah login.
+- [ ] Mobile login, refresh token, preview, dan submit placement berhasil.
 - [ ] Orange Pi connect dan scan masuk.
 - [ ] Port 3000/3001/3307 tidak dapat diakses dari internet.
 - [ ] `certbot renew --dry-run` sukses.
@@ -197,9 +231,12 @@ docker compose exec -T mysql sh -c \
 | Gejala | Cek |
 |---|---|
 | `502 Bad Gateway` | `docker compose ps`; pastikan api/web healthy dan bind ke 127.0.0.1. |
-| Web terbuka tapi API 404 | `ProxyPass /api` dan `ProxyPass /` di vhost 443; `apachectl configtest`. |
+| Web terbuka tapi API 404 | `ProxyPass /bff` (ke :3001) dan `ProxyPass /api` (ke :3000) ada di vhost 443; `apachectl configtest`. |
+| Login web selalu kembali ke `/login` | `JWT_ACCESS_SECRET` di container `api` dan `web` harus sama; `COOKIE_SECURE=true` hanya untuk HTTPS; cek jam server. |
+| API mengembalikan 401 untuk semua request | Kirim `Authorization: Bearer <access_token>`; ambil token dari `/api/auth/login` atau refresh ke `/api/auth/refresh`. |
+| Rate limit login selalu kena (semua user terbaca IP sama) | `TRUST_PROXY=1` dan Apache mengirim `X-Forwarded-For`; jangan set `TRUST_PROXY` lebih besar dari jumlah proxy. |
 | Realtime tidak connect | `mod_proxy_wstunnel` aktif; `NEXT_PUBLIC_RFID_WS_URL` ter-bake saat build; cek `ProxyPass /ws`. |
 | WS putus saat idle | Naikkan `ProxyTimeout` (sudah 3600 di vhost referensi). |
-| Mobile gagal connect | `API_BASE_URL` harus `https://` tanpa port dan tanpa trailing slash. |
+| Mobile gagal connect | `API_BASE_URL` harus `https://` tanpa port dan tanpa trailing slash; pastikan mobile sudah mengirim Bearer token. |
 | Sertifikat gagal | DNS sudah mengarah ke VPS; port 80 terbuka; Cloudflare proxy dimatikan sementara. |
 | Build web OOM | Tambah swap atau build di mesin lain/CI lalu push image. |

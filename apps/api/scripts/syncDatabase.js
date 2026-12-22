@@ -1,4 +1,4 @@
-const { sequelize, RfidTag, InventoryMovement, RfidLifecycleEvent, LabelPrintItem } = require('../models');
+const { sequelize, RfidTag, InventoryMovement, RfidLifecycleEvent, LabelPrintItem, SupervisorTaskResolution, User, RefreshToken, AuthAuditLog } = require('../models');
 const { DataTypes } = require('sequelize');
 
 const alter = process.argv.includes('--alter');
@@ -15,6 +15,8 @@ async function syncDatabase() {
     await migrateRfidScanSessionSchema();
     await migratePlacementSchema();
     await migrateRfidLifecycleHistory();
+    await migrateSupervisorTaskResolutionSchema();
+    await migrateAuthSchema();
     if (alter) await migrateLegacyPoRepackFields();
     console.log(`Database schema ${alter ? 'updated' : 'created'} successfully.`);
   } catch (error) {
@@ -23,6 +25,19 @@ async function syncDatabase() {
   } finally {
     await sequelize.close();
   }
+}
+
+async function migrateSupervisorTaskResolutionSchema() {
+  // Keep this explicit because existing deployments use a non-altering sync;
+  // the table must still be created when task resolution is introduced later.
+  await SupervisorTaskResolution.sync();
+}
+
+async function migrateAuthSchema() {
+  // Tabel auth baru; aman dijalankan berulang dengan sync non-alter.
+  await User.sync();
+  await RefreshToken.sync();
+  await AuthAuditLog.sync();
 }
 
 async function migrateRfidLifecycleHistory() {

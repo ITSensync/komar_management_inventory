@@ -4,21 +4,29 @@ export class ApiError extends Error {
   status: number;
   errors: FieldError[];
   body: unknown;
+  code?: string;
 
-  constructor(message: string, status: number, errors: FieldError[] = [], body: unknown = null) {
+  constructor(message: string, status: number, errors: FieldError[] = [], body: unknown = null, code?: string) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.errors = errors;
     this.body = body;
+    this.code = code;
   }
 }
 
 export type ApiEnvelope<T> = { success: true; data: T; message?: string };
 
-// Use the same-origin Next.js proxy by default. This keeps Docker-only hostnames
-// out of browser code and avoids a web-dashboard CORS dependency.
-const apiBaseUrl = (process.env.NEXT_PUBLIC_API_BASE_URL || "").replace(/\/$/, "");
+// Browser hanya berbicara ke BFF same-origin di Next.js. BFF yang menyimpan token
+// pada cookie HttpOnly dan meneruskan request ke API internal dengan Bearer token.
+const bffBaseUrl = "/bff";
+
+function toBffUrl(path: string): string {
+  if (path.startsWith("/bff/")) return path;
+  if (path.startsWith("/api/")) return `${bffBaseUrl}${path}`;
+  return `${bffBaseUrl}/api${path.startsWith("/") ? path : `/${path}`}`;
+}
 
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers);
@@ -26,7 +34,12 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
 
   let response: Response;
   try {
-    response = await fetch(`${apiBaseUrl}${path}`, { ...options, headers, cache: "no-store" });
+    response = await fetch(toBffUrl(path), {
+      ...options,
+      headers,
+      cache: "no-store",
+      credentials: "same-origin",
+    });
   } catch {
     throw new ApiError("Tidak dapat terhubung ke server API. Periksa konfigurasi URL dan koneksi Anda.", 0);
   }
@@ -34,11 +47,16 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   const body: unknown = await response.json().catch(() => ({}));
   const record = body && typeof body === "object" ? body as Record<string, unknown> : {};
   if (!response.ok || record.success === false) {
+    if (response.status === 401 && typeof window !== "undefined" && !window.location.pathname.startsWith("/login")) {
+      const next = `${window.location.pathname}${window.location.search}`;
+      window.location.replace(`/login?next=${encodeURIComponent(next)}`);
+    }
     throw new ApiError(
       typeof record.message === "string" ? record.message : "Permintaan ke server gagal.",
       response.status,
       Array.isArray(record.errors) ? record.errors as FieldError[] : [],
       body,
+      typeof record.code === "string" ? record.code : undefined,
     );
   }
   return body as T;
@@ -198,3 +216,153 @@ export type ScanError = { index?: number; rfid_number?: string; code: string; me
 export type ScanResponse = { success: boolean; total_requested: number; total_assigned: number; total_errors: number; remaining_rfid_count: number; labels_printed?: boolean; item_status?: string; results: ScanResult[]; errors: ScanError[] };
 export type LabelSnapshot = { session_number: string; sku: string; product_name: string; base_unit: string; units: number; pack_number: number; expiry_date?: string | null; rfid_uid: string | null; label_code: string };
 export type PrintJobDetail = LabelPrintJob & { items: Array<{ id?: string; label_snapshot: LabelSnapshot }> };
+
+export type SupervisorActivity = {
+  id: string;
+  type: string;
+  title: string;
+  description: string;
+  occurred_at: string;
+  event_type?: string;
+  movement_type?: string;
+  rfid_number?: string;
+  product_name?: string | null;
+  sku?: string | null;
+  pack_number?: number | null;
+  label_code?: string | null;
+  from_rack?: string | null;
+  to_rack?: string | null;
+  stocktake_result?: string | null;
+  source?: string;
+  status?: string;
+  session_number?: string;
+};
+
+export type SupervisorException = {
+  id: string;
+  kind: string;
+  title: string;
+  description: string;
+  severity: "high" | "medium" | "low";
+  status: string;
+  occurred_at: string;
+  reference_id?: string | null;
+  session_number?: string;
+  counts?: { missing: number; changed: number; rejected: number };
+};
+
+export type SupervisorAttentionItem = {
+  id: string;
+  product_name: string | null;
+  sku: string | null;
+  pack_number: number | null;
+  units: number | null;
+  base_unit: string | null;
+  label_code: string | null;
+  rfid_number: string | null;
+  session_number: string | null;
+  rack_code: string | null;
+  title: string;
+  subtitle: string;
+  meta: string[];
+  badge: string | null;
+  age_days: number | null;
+  expires_on: string | null;
+  href: string | null;
+};
+
+export type SupervisorAttentionGroup = {
+  kind: string;
+  category: "risk" | "blocked" | "data";
+  severity: "danger" | "warning" | "info";
+  order: number;
+  title: string;
+  explanation: string;
+  total: number;
+  items: SupervisorAttentionItem[];
+  href: string;
+};
+
+export type SupervisorMonitoring = {
+  summary: {
+    sessions: { active: number; completed: number };
+    items: number;
+    packs: { total: number; placed: number; unplaced: number; outbound: number; trash: number; active_units: number };
+    rfid: Record<string, number>;
+    stocktakes: { submitted: number; draft?: number };
+    racks: number;
+    rack_summary: { total: number; active: number; inactive: number; occupied: number; empty: number };
+    catalog: { total: number; active: number; inactive: number; with_stock: number };
+  };
+  sku_status: Array<{
+    id: string;
+    sku: string;
+    name: string;
+    status: string;
+    expiry_required: boolean;
+  }>;
+  placed_inventory: Array<{
+    pack_plan_id: string;
+    pack_number: number;
+    units: number;
+    placement_status: string;
+    expires_on?: string | null;
+    rfid: { id: number; number: string; status: string; registered_at?: string } | null;
+    product: { id: string; sku: string; name: string; base_unit: string; catalog_status?: string | null; expiry_required?: boolean } | null;
+    rack: { id: string; code: string; name: string } | null;
+  }>;
+  expiry_notifications: Array<{
+    id: string;
+    stage: string;
+    severity: string;
+    expires_on: string;
+    days_until_expiry: number;
+    rfid_number?: string | null;
+    sku?: string | null;
+    product_name?: string | null;
+    rack: { id: string; code: string; name: string } | null;
+    placement_status: string;
+  }>;
+  exceptions: SupervisorException[];
+  activities: SupervisorActivity[];
+  stock_by_rack: Array<{ rack: { id: string; code: string; name: string; status?: string }; packs: number; units: number }>;
+  attention: SupervisorAttentionGroup[];
+  history: {
+    placement: SupervisorHistoryGroup;
+    relocation: SupervisorHistoryGroup;
+    stocktake: SupervisorHistoryGroup;
+  };
+  generated_at: string;
+};
+
+export type SupervisorHistoryItem = {
+  id: string;
+  pack_plan_id: string | null;
+  product_name: string | null;
+  sku: string | null;
+  pack_number: number | null;
+  units: number;
+  base_unit: string | null;
+  rfid_number: string | null;
+  from_rack?: string | null;
+  to_rack?: string | null;
+  session_status?: string | null;
+  session_number?: string | null;
+  stocktake_result?: string | null;
+  expected_rack?: string | null;
+  observed_rack?: string | null;
+  occurred_at: string;
+};
+
+export type SupervisorHistoryGroup = {
+  total_packs: number;
+  total_units: number;
+  by_sku: Array<{
+    sku: string | null;
+    product_name: string | null;
+    base_unit: string | null;
+    packs: number;
+    units: number;
+  }>;
+  items: SupervisorHistoryItem[];
+};
