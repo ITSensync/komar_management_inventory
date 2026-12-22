@@ -81,7 +81,7 @@ export function SupervisorHistoryPage() {
       const response = await api<ApiEnvelope<SupervisorMonitoring>>("/api/supervisor/monitoring");
       setData(response.data);
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : "History gagal dimuat.");
+      setError(loadError instanceof Error ? loadError.message : "Riwayat gagal dimuat.");
     }
   };
 
@@ -135,14 +135,14 @@ export function SupervisorHistoryPage() {
     .filter((item) => historySku === "all" || (item.sku || "") === historySku)
     .sort((a, b) => (a.sku || "").localeCompare(b.sku || "", "id") || new Date(b.occurred_at).getTime() - new Date(a.occurred_at).getTime()), [historyBaseItems, historySku]);
 
-  if (!data && !error) return <PageState>Memuat history…</PageState>;
-  if (!data) return <><ErrorList messages={[error]}/><button onClick={() => void load()} className="mt-4 rounded-lg border border-teal-300/50 px-4 py-2 text-sm font-bold text-teal-200">Coba lagi</button></>;
+  if (!data && !error) return <PageState>Memuat riwayat…</PageState>;
+  if (!data) return <><ErrorList messages={[error]}/><button onClick={() => void load()} className="mt-4 min-h-11 rounded-lg border border-teal-300/50 px-4 py-2 text-sm font-bold text-teal-200">Coba lagi</button></>;
 
   return <>
     <header className="mb-5 flex flex-wrap items-end justify-between gap-4">
       <div>
-        <p className="mb-1.5 text-xs font-black uppercase tracking-[.18em] text-teal-200">Gudang · history</p>
-        <h1 className="flex items-center gap-2 text-2xl font-black md:text-3xl"><Clock3 size={24} className="text-teal-200" aria-hidden="true"/> History</h1>
+        <p className="mb-1.5 text-xs font-black uppercase tracking-[.18em] text-teal-200">Gudang · riwayat</p>
+        <h1 className="flex items-center gap-2 text-2xl font-black md:text-3xl"><Clock3 size={24} className="shrink-0 text-teal-200" aria-hidden="true"/> Riwayat</h1>
         <p className="mt-1.5 text-sm text-slate-500">Riwayat Placement, Relocation, dan Opname beserta produk dan RFID.</p>
       </div>
       <RefreshButton onClick={refresh} loading={refreshing} />
@@ -150,17 +150,17 @@ export function SupervisorHistoryPage() {
 
     <section className={`${card} mb-5`}>
       <div className="flex flex-wrap items-end gap-3">
-        <label className="flex min-w-[150px] flex-col gap-1 text-xs font-bold text-slate-400">
+        <label className="flex w-full min-w-0 flex-col gap-1 text-xs font-bold text-slate-400 sm:w-auto sm:min-w-[150px]">
           Aktivitas
-          <select value={historyFilter} onChange={(event) => { setHistoryFilter(event.target.value as typeof historyFilter); setHistorySku("all"); setStocktakeStatus("all"); }} className="ui-input" aria-label="Pilih aktivitas history">
+          <select value={historyFilter} onChange={(event) => { setHistoryFilter(event.target.value as typeof historyFilter); setHistorySku("all"); setStocktakeStatus("all"); }} className="ui-input" aria-label="Pilih aktivitas riwayat">
             <option value="placement">Placement</option>
             <option value="relocation">Relocation</option>
             <option value="stocktake">Opname</option>
           </select>
         </label>
-        <label className="flex min-w-[190px] flex-col gap-1 text-xs font-bold text-slate-400">
+        <label className="flex w-full min-w-0 flex-col gap-1 text-xs font-bold text-slate-400 sm:w-auto sm:min-w-[190px]">
           Kode produk
-          <select value={historySku} onChange={(event) => setHistorySku(event.target.value)} className="ui-input" aria-label="Filter kode produk history">
+          <select value={historySku} onChange={(event) => setHistorySku(event.target.value)} className="ui-input" aria-label="Filter kode produk riwayat">
             <option value="all">Semua kode produk</option>
             {historySkuSummary.rows.map((row) => (
               <option key={row.sku || "__tanpa_kode__"} value={row.sku || ""}>
@@ -169,9 +169,9 @@ export function SupervisorHistoryPage() {
             ))}
           </select>
         </label>
-        <label className="flex min-w-[150px] flex-col gap-1 text-xs font-bold text-slate-400">
+        <label className="flex w-full min-w-0 flex-col gap-1 text-xs font-bold text-slate-400 sm:w-auto sm:min-w-[150px]">
           Tanggal
-          <input type="date" value={historyDate} onChange={(event) => setHistoryDate(event.target.value)} className="ui-input" aria-label="Pilih tanggal history" />
+          <input type="date" value={historyDate} onChange={(event) => setHistoryDate(event.target.value)} className="ui-input" aria-label="Pilih tanggal riwayat" />
         </label>
         {historyFilter === "stocktake" && (
           <div className="flex flex-col gap-1 text-xs font-bold text-slate-400">
@@ -183,7 +183,7 @@ export function SupervisorHistoryPage() {
                   key={value}
                   onClick={() => setStocktakeStatus(value)}
                   aria-pressed={stocktakeStatus === value}
-                  className={`rounded-lg border px-3 py-2 text-xs font-bold ${stocktakeStatus === value ? "border-teal-300 bg-teal-300/10 text-teal-200" : "border-slate-600 bg-slate-800/60 text-slate-300 hover:border-teal-300"}`}
+                  className={`min-h-10 rounded-lg border px-3 py-2 text-xs font-bold ${stocktakeStatus === value ? "border-teal-300 bg-teal-300/10 text-teal-200" : "border-slate-600 bg-slate-800/60 text-slate-300 hover:border-teal-300"}`}
                 >
                   {label}
                 </button>
@@ -191,7 +191,7 @@ export function SupervisorHistoryPage() {
             </div>
           </div>
         )}
-        <button type="button" onClick={() => { setHistorySku("all"); setHistoryDate(""); setStocktakeStatus("all"); }} className="justify-self-start rounded-lg border border-slate-600 px-3 py-2 text-xs font-bold text-slate-200 hover:border-teal-300">Reset filter</button>
+        <button type="button" onClick={() => { setHistorySku("all"); setHistoryDate(""); setStocktakeStatus("all"); }} className="min-h-11 w-full justify-center rounded-lg border border-slate-600 px-3 py-2 text-xs font-bold text-slate-200 hover:border-teal-300 sm:w-auto">Reset filter</button>
       </div>
 
       <div className="mt-4 rounded-xl border border-teal-300/20 bg-teal-300/5 p-3">
@@ -204,7 +204,7 @@ export function SupervisorHistoryPage() {
             const value = row.sku || "";
             const active = historySku === value;
             return (
-              <button type="button" key={row.sku || "__tanpa_kode__"} onClick={() => setHistorySku(active ? "all" : value)} className={`rounded-lg border px-3 py-2 text-left ${active ? "border-teal-300 bg-teal-300/10" : "border-slate-700 bg-slate-800/60"}`}>
+              <button type="button" key={row.sku || "__tanpa_kode__"} onClick={() => setHistorySku(active ? "all" : value)} className={`min-h-11 rounded-lg border px-3 py-2 text-left ${active ? "border-teal-300 bg-teal-300/10" : "border-slate-700 bg-slate-800/60"}`}>
                 <p className="truncate text-xs font-black text-slate-200">{row.product_name || row.sku || "Tanpa kode produk"}</p>
                 <p className="truncate text-[11px] text-slate-500">{row.sku || "Tanpa kode produk"}</p>
                 <p className="mt-1 text-sm font-black text-teal-200">{row.packs} paket · {row.units} {row.base_unit || "unit"}</p>
@@ -229,7 +229,7 @@ export function SupervisorHistoryPage() {
             <p className="mt-0.5 break-words text-sm text-slate-500">{historyItemDescription(item, historyFilter)}</p>
           </div>
         </li>)}
-        {!filteredHistoryItems.length && <li className="text-sm text-slate-500">Tidak ada history sesuai filter.</li>}
+        {!filteredHistoryItems.length && <li className="text-sm text-slate-500">Tidak ada riwayat sesuai filter.</li>}
       </ol>
     </section>
   </>;

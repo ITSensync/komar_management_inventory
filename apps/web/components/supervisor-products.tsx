@@ -44,7 +44,7 @@ export function SupervisorProductsPage() {
   const pagedProducts = sortedProducts.slice((safeProductPage - 1) * productPageSize, safeProductPage * productPageSize);
 
   if (!data && !error) return <PageState>Memuat daftar produk…</PageState>;
-  if (!data) return <><ErrorList messages={[error]}/><button onClick={() => void load()} className="mt-4 rounded-lg border border-teal-300/50 px-4 py-2 text-sm font-bold text-teal-200">Coba lagi</button></>;
+  if (!data) return <><ErrorList messages={[error]}/><button onClick={() => void load()} className="mt-4 min-h-11 rounded-lg border border-teal-300/50 px-4 py-2 text-sm font-bold text-teal-200">Coba lagi</button></>;
 
   const activeSku = data.sku_status.filter((item) => item.status === "active").length;
   const inactiveSku = data.sku_status.length - activeSku;
@@ -57,7 +57,7 @@ export function SupervisorProductsPage() {
         <p className="mt-1.5 text-sm text-slate-500">{activeSku} aktif · {inactiveSku} tidak aktif</p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <Link href="/app/admin/katalog" className="text-xs font-bold text-teal-200 hover:text-teal-300">Buka katalog →</Link>
+        <Link href="/app/admin/katalog" className="inline-flex min-h-11 items-center text-xs font-bold text-teal-200 hover:text-teal-300">Buka katalog →</Link>
         <RefreshButton onClick={refresh} loading={refreshing} />
       </div>
     </header>
@@ -75,9 +75,9 @@ export function SupervisorProductsPage() {
         {!data.sku_status.length && <li className="py-3 text-sm text-slate-500">Belum ada produk. Tambahkan dulu di menu Katalog.</li>}
       </ul>
       {productTotalPages > 1 && <div className="mt-3 flex items-center justify-between gap-3 border-t border-slate-700 pt-3">
-        <button type="button" onClick={() => setProductPage(Math.max(1, safeProductPage - 1))} disabled={safeProductPage === 1} className="rounded-lg border border-slate-600 px-3 py-2 text-xs font-bold text-slate-200 disabled:cursor-not-allowed disabled:opacity-40">Sebelumnya</button>
+        <button type="button" onClick={() => setProductPage(Math.max(1, safeProductPage - 1))} disabled={safeProductPage === 1} className="min-h-11 rounded-lg border border-slate-600 px-3 py-2 text-xs font-bold text-slate-200 disabled:cursor-not-allowed disabled:opacity-40">Sebelumnya</button>
         <span className="text-xs font-semibold text-slate-500">{safeProductPage} / {productTotalPages}</span>
-        <button type="button" onClick={() => setProductPage(Math.min(productTotalPages, safeProductPage + 1))} disabled={safeProductPage === productTotalPages} className="rounded-lg border border-slate-600 px-3 py-2 text-xs font-bold text-slate-200 disabled:cursor-not-allowed disabled:opacity-40">Berikutnya</button>
+        <button type="button" onClick={() => setProductPage(Math.min(productTotalPages, safeProductPage + 1))} disabled={safeProductPage === productTotalPages} className="min-h-11 rounded-lg border border-slate-600 px-3 py-2 text-xs font-bold text-slate-200 disabled:cursor-not-allowed disabled:opacity-40">Berikutnya</button>
       </div>}
     </section>
   </>;

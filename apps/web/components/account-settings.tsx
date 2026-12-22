@@ -6,6 +6,7 @@ import { ArrowLeft, KeyRound, Loader2, LogOut, UserRound } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Alert } from "@/components/ui";
 import { RefreshButton } from "@/components/refresh-button";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { landingPathForRole } from "@/lib/auth-routing";
 import type { WebRole } from "@/lib/auth-tokens";
 
@@ -159,13 +160,14 @@ export function AccountSettings() {
       <div className="mx-auto max-w-4xl">
         <div className="mb-7 flex flex-wrap items-center justify-between gap-4">
           <div>
-            <Link href={landingPathForRole(user.role)} className="inline-flex items-center gap-2 text-sm font-semibold text-slate-400 transition hover:text-teal-200"><ArrowLeft size={16} /> Kembali ke dashboard</Link>
+            <Link href={landingPathForRole(user.role)} className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-slate-400 transition hover:text-teal-200"><ArrowLeft size={16} /> Kembali ke dashboard</Link>
             <h1 className="mt-3 text-3xl font-black text-slate-50">Akun Saya</h1>
             <p className="mt-1 text-sm text-slate-400">{user.name} · @{user.username} · {roleLabel(user.role)}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <ThemeToggle compact />
             <RefreshButton onClick={refreshAccount} loading={refreshing} />
-            <button type="button" onClick={logout} disabled={loggingOut} className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-sm font-bold text-slate-200 transition hover:border-red-300/50 hover:text-red-200 disabled:opacity-60">
+            <button type="button" onClick={logout} disabled={loggingOut} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-sm font-bold text-slate-200 transition hover:border-red-300/50 hover:text-red-200 disabled:opacity-60">
               {loggingOut ? <Loader2 size={16} className="animate-spin" /> : <LogOut size={16} />} Keluar
             </button>
           </div>
@@ -188,7 +190,7 @@ export function AccountSettings() {
               <input type="password" value={usernamePassword} onChange={(event) => setUsernamePassword(event.target.value)} required autoComplete="current-password" className={inputClass} />
             </label>
             <p className="text-xs leading-5 text-slate-500">3-32 karakter: huruf kecil, angka, titik, garis bawah, atau tanda hubung.</p>
-            <button type="submit" disabled={usernameBusy || newUsername.trim().toLowerCase() === user.username} className="inline-flex items-center justify-center gap-2 rounded-xl bg-teal-300 px-4 py-3 text-sm font-black text-slate-950 transition hover:bg-teal-200 disabled:cursor-not-allowed disabled:opacity-50">
+            <button type="submit" disabled={usernameBusy || newUsername.trim().toLowerCase() === user.username} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-teal-300 px-4 py-3 text-sm font-black text-slate-950 transition hover:bg-teal-200 disabled:cursor-not-allowed disabled:opacity-50">
               {usernameBusy && <Loader2 size={16} className="animate-spin" />} Simpan username
             </button>
           </form>
@@ -209,7 +211,7 @@ export function AccountSettings() {
               <input type="password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} required minLength={8} autoComplete="new-password" className={inputClass} />
             </label>
             <p className="text-xs leading-5 text-slate-500">Minimal 8 karakter, mengandung huruf dan angka, dan tidak sama dengan username.</p>
-            <button type="submit" disabled={passwordBusy} className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-300 px-4 py-3 text-sm font-black text-slate-950 transition hover:bg-amber-200 disabled:cursor-not-allowed disabled:opacity-60">
+            <button type="submit" disabled={passwordBusy} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-amber-300 px-4 py-3 text-sm font-black text-slate-950 transition hover:bg-amber-200 disabled:cursor-not-allowed disabled:opacity-60">
               {passwordBusy && <Loader2 size={16} className="animate-spin" />} Simpan password
             </button>
           </form>

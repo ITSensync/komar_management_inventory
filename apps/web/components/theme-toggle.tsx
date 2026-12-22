@@ -25,7 +25,7 @@ function getServerSnapshot(): Theme {
   return "light";
 }
 
-export function ThemeToggle({ className = "" }: { className?: string }) {
+export function ThemeToggle({ className = "", compact = false }: { className?: string; compact?: boolean }) {
   // Sumber kebenaran adalah atribut data-theme di <html> (diset sebelum paint
   // oleh skrip di layout), sehingga tidak ada state ganda atau kedipan tema.
   const theme = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
@@ -55,7 +55,7 @@ export function ThemeToggle({ className = "" }: { className?: string }) {
       className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-600 transition hover:border-teal-300 hover:bg-teal-50 hover:text-teal-200 ${className}`}
     >
       {dark ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}
-      <span>{dark ? "Mode terang" : "Mode gelap"}</span>
+      <span className={compact ? "hidden sm:inline" : ""}>{dark ? "Mode terang" : "Mode gelap"}</span>
     </button>
   );
 }

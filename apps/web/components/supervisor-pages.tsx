@@ -145,7 +145,7 @@ export function SupervisorStocktakeDetailPage({ id }: { id: string }) {
         <section className={card}>
           <h2 className="font-bold">Ringkasan per rak</h2>
           <div className="mt-4 overflow-x-auto">
-            <table className="w-full min-w-[560px] text-left text-sm">
+            <table className="responsive-table w-full min-w-[560px] text-left text-sm">
               <thead className="border-b border-slate-700 text-xs uppercase text-slate-500">
                 <tr>
                   <th className="pb-2">Rak</th>
@@ -157,16 +157,17 @@ export function SupervisorStocktakeDetailPage({ id }: { id: string }) {
               <tbody>
                 {report.racks.map((item) => (
                   <tr key={item.rack.id} className="border-b border-slate-800">
-                    <td className="py-3">
+                    <td className="py-3" data-label="Rak">
                       <p className="font-bold text-teal-100">
                         {item.rack.code}
                       </p>
                       <p className="text-xs text-slate-500">{item.rack.name}</p>
                     </td>
-                    <td className="py-3 text-right">{item.expected_count}</td>
-                    <td className="py-3 text-right">{item.scanned_count}</td>
+                    <td className="py-3 text-right" data-label="Ekspektasi">{item.expected_count}</td>
+                    <td className="py-3 text-right" data-label="Terbaca">{item.scanned_count}</td>
                     <td
                       className={`py-3 text-right font-bold ${item.missing_count || item.changed_count ? "text-amber-200" : "text-teal-200"}`}
+                      data-label="Selisih"
                     >
                       {item.missing_count + item.changed_count}
                     </td>

@@ -245,7 +245,7 @@ export function SupervisorRacksPage() {
         <ErrorList messages={[error]} />
         <button
           onClick={() => void load()}
-          className="mt-4 rounded-lg border border-teal-300/50 px-4 py-2 text-sm font-bold text-teal-200"
+          className="mt-4 min-h-11 rounded-lg border border-teal-300/50 px-4 py-2 text-sm font-bold text-teal-200"
         >
           Coba lagi
         </button>
@@ -316,7 +316,7 @@ export function SupervisorRacksPage() {
                   setSkuFilter("all");
                 }}
                 aria-label="Hapus pencarian"
-                className="absolute right-2.5 top-2.5 rounded-md p-1 text-slate-400 hover:bg-slate-700 hover:text-white"
+                className="absolute right-1 top-1 inline-flex min-h-9 min-w-9 items-center justify-center rounded-md text-slate-400 hover:bg-slate-700 hover:text-white"
               >
                 <X size={14} />
               </button>
@@ -447,7 +447,7 @@ export function SupervisorRacksPage() {
                 {item.rfid && (
                   <button
                     onClick={() => void loadHistory(item.rfid!.id)}
-                    className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-slate-600 px-2.5 py-1.5 text-xs font-bold text-slate-200 hover:border-teal-300"
+                    className="mt-3 inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-600 px-2.5 py-1.5 text-xs font-bold text-slate-200 hover:border-teal-300"
                   >
                     <History size={14} /> Riwayat barang
                   </button>
@@ -487,7 +487,7 @@ export function SupervisorRacksPage() {
               <button
                 onClick={() => setHistory(null)}
                 aria-label="Tutup riwayat"
-                className="rounded-md p-1 text-slate-400 hover:bg-slate-700 hover:text-white"
+                className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-md text-slate-400 hover:bg-slate-700 hover:text-white"
               >
                 <X size={16} />
               </button>

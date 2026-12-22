@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { Loader2, LockKeyhole, LogIn, UserRound } from "lucide-react";
-import posthog from "posthog-js";
 import { useEffect, useState, type FormEvent } from "react";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { identifyUser } from "@/lib/analytics";
 import { isWebRole, resolvePostLoginPath } from "@/lib/auth-routing";
 
 type RefreshResponse = {
@@ -80,7 +80,7 @@ export default function LoginPage() {
       }
       const user = body.data?.user;
       if (user?.username) {
-        posthog.identify(user.username, {
+        identifyUser(user.username, {
           name: user.name,
           role,
         });
@@ -96,7 +96,7 @@ export default function LoginPage() {
 
   return (
     <main className="relative grid min-h-screen place-items-center bg-canvas px-5 py-10 text-foreground">
-      <div className="absolute right-4 top-4"><ThemeToggle /></div>
+      <div className="absolute right-4 top-4"><ThemeToggle compact /></div>
       <div className="w-full max-w-md">
         <div className="mb-7 text-center">
           <span className="mx-auto grid size-12 place-items-center rounded-lg bg-primary text-xl font-bold text-white shadow-md">K</span>

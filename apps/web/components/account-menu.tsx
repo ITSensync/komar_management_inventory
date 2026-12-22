@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ChevronRight, Loader2, LogOut, UserRound } from "lucide-react";
-import posthog from "posthog-js";
 import { useEffect, useState } from "react";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { identifyUser, resetAnalytics } from "@/lib/analytics";
 
 type AccountUser = { name: string; username: string; role: "admin" | "supervisor" | "site_employee" };
 
@@ -46,7 +46,7 @@ export function AccountMenu() {
         if (!body?.data?.user) throw new Error("session");
         if (!active) return;
         setUser(body.data.user);
-        posthog.identify(body.data.user.username, {
+        identifyUser(body.data.user.username, {
           name: body.data.user.name,
           role: body.data.user.role,
         });
@@ -66,7 +66,7 @@ export function AccountMenu() {
     } catch {
       // Cookie tetap akan kedaluwarsa; arahkan ke halaman login.
     }
-    posthog.reset();
+    resetAnalytics();
     window.location.replace("/login?logged_out=1");
   };
 

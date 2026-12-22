@@ -286,7 +286,7 @@ export function SupervisorTasksPage({
                 setKind("all");
               }}
               aria-pressed={filter === entry.key}
-              className={`rounded-full border px-3 py-1.5 text-xs font-bold transition ${filter === entry.key ? "border-teal-300 bg-teal-300 text-slate-950" : "border-slate-600 text-slate-300 hover:border-teal-300"}`}
+              className={`min-h-10 rounded-full border px-3 py-1.5 text-xs font-bold transition ${filter === entry.key ? "border-teal-300 bg-teal-300 text-slate-950" : "border-slate-600 text-slate-300 hover:border-teal-300"}`}
             >
               {entry.label}
             </button>
@@ -296,7 +296,7 @@ export function SupervisorTasksPage({
           <button
             onClick={() => setKind("all")}
             aria-pressed={kind === "all"}
-            className={`rounded-full border px-2.5 py-1 text-xs font-bold ${kind === "all" ? "border-teal-300 bg-teal-300/10 text-teal-200" : "border-slate-700 text-slate-400 hover:border-teal-300"}`}
+            className={`min-h-10 rounded-full border px-2.5 py-1 text-xs font-bold ${kind === "all" ? "border-teal-300 bg-teal-300/10 text-teal-200" : "border-slate-700 text-slate-400 hover:border-teal-300"}`}
           >
             Semua jenis
           </button>
@@ -305,7 +305,7 @@ export function SupervisorTasksPage({
               key={group.kind}
               onClick={() => setKind(group.kind)}
               aria-pressed={kind === group.kind}
-              className={`rounded-full border px-2.5 py-1 text-xs font-bold ${kind === group.kind ? "border-teal-300 bg-teal-300/10 text-teal-200" : "border-slate-700 text-slate-400 hover:border-teal-300"}`}
+              className={`min-h-10 rounded-full border px-2.5 py-1 text-xs font-bold ${kind === group.kind ? "border-teal-300 bg-teal-300/10 text-teal-200" : "border-slate-700 text-slate-400 hover:border-teal-300"}`}
             >
               {group.title}{" "}
               <span className="text-slate-500">({group.total})</span>
@@ -325,7 +325,7 @@ export function SupervisorTasksPage({
           <button
             onClick={() => setOldestFirst((value) => !value)}
             aria-pressed={oldestFirst}
-            className={`rounded-lg border px-3 py-2 text-xs font-bold ${oldestFirst ? "border-teal-300 bg-teal-300/10 text-teal-200" : "border-slate-600 text-slate-300"}`}
+            className={`min-h-11 rounded-lg border px-3 py-2 text-xs font-bold ${oldestFirst ? "border-teal-300 bg-teal-300/10 text-teal-200" : "border-slate-600 text-slate-300"}`}
           >
             {oldestFirst ? "Urut: paling lama dulu" : "Urut: paling mendesak"}
           </button>
@@ -384,14 +384,14 @@ export function SupervisorTasksPage({
                     href={whatsappUrl(reminderText(group))}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-500"
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-500"
                   >
                     <MessageCircle size={15} aria-hidden="true" /> Kirim
                     WhatsApp
                   </a>
                   <button
                     onClick={() => void handleCopy(group)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 px-3 py-2 text-xs font-bold text-slate-200 hover:border-teal-300"
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-600 px-3 py-2 text-xs font-bold text-slate-200 hover:border-teal-300"
                   >
                     <Copy size={15} aria-hidden="true" /> Salin teks
                   </button>
@@ -490,7 +490,7 @@ export function SupervisorTasksPage({
                       {item.href && (
                         <Link
                           href={item.href}
-                          className="mt-2 inline-block text-xs font-bold text-teal-200 hover:text-teal-300"
+                          className="mt-2 inline-flex min-h-11 items-center text-xs font-bold text-teal-200 hover:text-teal-300"
                         >
                           Buka halaman terkait →
                         </Link>

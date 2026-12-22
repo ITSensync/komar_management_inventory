@@ -270,13 +270,13 @@ function CaseCard({ group, defaultOpen }: { group: SupervisorAttentionGroup; def
         : <p className="text-sm text-slate-500">Rincian barang belum tersedia untuk case ini.</p>}
       {rest > 0 && <p className="mt-2 text-xs font-semibold text-slate-500">… dan {rest} lainnya. Pesan pengingat hanya memuat 5 barang pertama.</p>}
       <div className="mt-3 flex flex-wrap gap-2">
-        <a href={whatsappUrl(reminderText(group))} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-500">
+        <a href={whatsappUrl(reminderText(group))} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-500">
           <MessageCircle size={15} aria-hidden="true"/> Kirim WhatsApp
         </a>
-        <button onClick={() => void handleCopy()} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 px-3 py-2 text-xs font-bold text-slate-200 hover:border-teal-300">
+        <button onClick={() => void handleCopy()} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-600 px-3 py-2 text-xs font-bold text-slate-200 hover:border-teal-300">
           <Copy size={15} aria-hidden="true"/> Salin teks
         </button>
-        <Link href={group.href} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 px-3 py-2 text-xs font-bold text-slate-200 hover:border-teal-300">
+        <Link href={group.href} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-600 px-3 py-2 text-xs font-bold text-slate-200 hover:border-teal-300">
           <ListChecks size={15} aria-hidden="true"/> Lihat semua ({group.total})
         </Link>
       </div>
@@ -343,7 +343,7 @@ export function SupervisorDashboardPage() {
   }, [autoRefresh]);
 
   if (!data && !error) return <PageState>Memuat kondisi gudang…</PageState>;
-  if (!data) return <><ErrorList messages={[error]}/><button onClick={() => void load()} className="mt-4 rounded-lg border border-teal-300/50 px-4 py-2 text-sm font-bold text-teal-200">Coba lagi</button></>;
+  if (!data) return <><ErrorList messages={[error]}/><button onClick={() => void load()} className="mt-4 min-h-11 rounded-lg border border-teal-300/50 px-4 py-2 text-sm font-bold text-teal-200">Coba lagi</button></>;
 
   const { summary } = data;
   const packs = summary.packs;
@@ -438,7 +438,7 @@ export function SupervisorDashboardPage() {
         <p className="mt-1.5 text-sm text-slate-500">Data per {formatTime(data.generated_at)} · diperbarui {relativeSince(data.generated_at, now)}.</p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <label className="flex items-center gap-2 rounded-lg border border-slate-700 px-3 py-2 text-xs font-bold text-slate-300">
+        <label className="flex min-h-11 items-center gap-2 rounded-lg border border-slate-700 px-3 py-2 text-xs font-bold text-slate-300">
           <input type="checkbox" checked={autoRefresh} onChange={(event) => setAutoRefresh(event.target.checked)} className="size-4 accent-teal-600"/>
           Perbarui otomatis
         </label>
@@ -524,7 +524,7 @@ export function SupervisorDashboardPage() {
             </div>}
         {attentionGroups.length > 0 && <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-700 bg-slate-800/60 p-3">
           <p className="text-xs text-slate-500">Butuh daftar penuh, pencarian, dan filter?</p>
-          <Link href="/app/supervisor/tasks" className="inline-flex items-center gap-1.5 rounded-lg border border-teal-300/50 px-3 py-2 text-xs font-bold text-teal-200 hover:bg-teal-300/10">
+          <Link href="/app/supervisor/tasks" className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-teal-300/50 px-3 py-2 text-xs font-bold text-teal-200 hover:bg-teal-300/10">
             <ListChecks size={15} aria-hidden="true"/> Buka daftar tugas
           </Link>
         </div>}

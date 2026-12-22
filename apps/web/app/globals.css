@@ -276,6 +276,7 @@ body {
   font-family: var(--font-inter, "Inter"), "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 16px;
   line-height: 1.6;
+  overflow-wrap: break-word;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -433,7 +434,10 @@ button { cursor: pointer; }
     box-shadow: var(--ns-shadow-md);
     transition: box-shadow var(--ns-anim-base) var(--ns-ease), transform var(--ns-anim-base) var(--ns-ease), border-color var(--ns-anim-base) var(--ns-ease);
   }
-  .ui-card:hover, .ns-card--interactive:hover {
+  .ui-card:hover {
+    box-shadow: var(--ns-shadow-lg);
+  }
+  .ui-card--interactive:hover, .ns-card--interactive:hover {
     box-shadow: var(--ns-shadow-lg);
     transform: translateY(-2px);
   }
@@ -462,6 +466,7 @@ button { cursor: pointer; }
      active = 3px Nova Blue left border + light blue background. */
   .ns-nav-item {
     display: flex;
+    min-height: 2.75rem;
     align-items: center;
     gap: 0.75rem;
     border-left: 3px solid transparent;
@@ -499,6 +504,7 @@ button { cursor: pointer; }
   .ui-input, .ns-input {
     margin-top: 0.375rem;
     width: 100%;
+    max-width: 100%;
     min-height: 2.5rem;
     border: 1px solid var(--ns-gray-300);
     border-radius: var(--ns-radius-md);
@@ -547,9 +553,90 @@ button { cursor: pointer; }
 .rack-status-only > div > div > p.text-xs.font-bold.text-slate-500 { display: none; }
 .rack-status-only > div > div > p:first-child { order: 2; }
 .rack-status-only > div > div > p:nth-child(2) { order: 1; }
-@media (max-width: 768px) {
-  .supervisor-panel--primary, .supervisor-panel--tall { max-height: 32rem; }
-  .supervisor-task-group { max-height: 34rem; }
+@media (max-width: 1023px) {
+  .supervisor-panel, .supervisor-panel--primary, .supervisor-panel--short, .supervisor-panel--tall {
+    min-height: 0;
+    max-height: none;
+    overflow-y: visible;
+  }
+  .supervisor-task-group {
+    min-height: 0;
+    max-height: none;
+    overflow-y: visible;
+  }
+}
+
+/* Mobile & tablet: beri ruang napas, cegah zoom otomatis iOS, dan target sentuh nyaman. */
+@media (max-width: 640px) {
+  .ui-card, .ns-card {
+    padding: 1rem;
+  }
+  input, select, textarea {
+    font-size: 16px;
+  }
+}
+
+@media (pointer: coarse) {
+  .ui-input, .ns-input { min-height: 2.75rem; }
+  .ui-button-primary, .ns-btn { min-height: 2.75rem; }
+  button, a, input, select, textarea { touch-action: manipulation; }
+}
+
+/* Responsive table: di layar sempit tabel berubah menjadi daftar kartu
+   sehingga pengguna tidak perlu scroll horizontal untuk membaca data. */
+@media (max-width: 1100px) {
+  .responsive-table {
+    display: block;
+    width: 100%;
+    min-width: 0 !important;
+  }
+  .responsive-table thead {
+    display: none;
+  }
+  .responsive-table tbody {
+    display: grid;
+    gap: 0.75rem;
+    padding: 0.75rem;
+  }
+  .responsive-table tbody tr {
+    display: block;
+    border: 1px solid var(--ns-border);
+    border-radius: var(--ns-radius-lg);
+    background: var(--ns-surface);
+    padding: 0.75rem 1rem;
+    box-shadow: var(--ns-shadow-sm);
+  }
+  .responsive-table tbody td {
+    display: block;
+    width: 100%;
+    border: 0 !important;
+    padding: 0.375rem 0 !important;
+    text-align: left !important;
+    white-space: normal;
+  }
+  .responsive-table tbody td::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 0.125rem;
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--ns-text-muted);
+  }
+  .responsive-table tbody td[colspan] {
+    display: block;
+  }
+  .responsive-table tbody td[colspan]::before,
+  .responsive-table tbody td[data-label=""]::before {
+    display: none;
+  }
+  .responsive-table tbody td > div {
+    flex-wrap: wrap;
+  }
+  .responsive-table tbody td[data-label="Aksi"] > div {
+    justify-content: flex-start !important;
+  }
 }
 
 /* Terminal movement page */

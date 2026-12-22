@@ -20,14 +20,14 @@ export default function HomePage() {
           KOMAR
         </Link>
         <div className="flex items-center gap-2">
-          <ThemeToggle className="px-2 sm:px-3" />
-          <Link className="inline-flex min-h-11 items-center rounded-md bg-primary px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-primary-hover active:bg-primary-active" href="/app/admin/dashboard">Buka dashboard</Link>
+          <ThemeToggle compact className="px-2 sm:px-3" />
+          <Link className="inline-flex min-h-11 items-center rounded-md bg-primary px-3 text-sm font-semibold text-white shadow-sm transition hover:bg-primary-hover active:bg-primary-active sm:px-4" href="/app/admin/dashboard">Buka dashboard</Link>
         </div>
       </nav>
-      <section className="mx-auto grid max-w-[1280px] gap-10 py-20 lg:grid-cols-[1.25fr_.75fr] lg:py-28">
+      <section className="mx-auto grid max-w-[1280px] gap-10 py-12 sm:py-20 lg:grid-cols-[1.25fr_.75fr] lg:py-28">
         <div>
           <p className="mb-4 text-sm font-semibold tracking-[.18em] text-primary-text">PO & RFID MANAGEMENT</p>
-          <h1 className="max-w-3xl text-5xl font-bold leading-[1.1] tracking-tight text-foreground md:text-6xl">Siapkan paket, RFID, dan label dalam satu alur.</h1>
+          <h1 className="max-w-3xl text-4xl font-bold leading-[1.1] tracking-tight text-foreground sm:text-5xl md:text-6xl">Siapkan paket, RFID, dan label dalam satu alur.</h1>
           <p className="mt-6 max-w-xl text-lg leading-[1.6] text-secondary">Dashboard admin yang membantu Anda menyelesaikan pekerjaan PO dari produk sampai label dengan langkah yang jelas.</p>
           <Link href="/app/admin/dashboard" className="mt-8 inline-flex min-h-12 items-center gap-2 rounded-md bg-primary px-6 py-3 font-semibold text-white shadow-md transition hover:bg-primary-hover active:bg-primary-active">Mulai bekerja <ArrowRight size={18} aria-hidden="true" /></Link>
         </div>
@@ -38,7 +38,7 @@ export default function HomePage() {
           <p className="text-sm leading-6 text-secondary">Ikuti setiap langkah secara berurutan. Server menyimpan status terbaru agar pekerjaan dapat dilanjutkan dengan aman.</p>
         </div>
       </section>
-      <section className="mx-auto grid max-w-[1280px] gap-4 pb-20 md:grid-cols-3">
+      <section className="mx-auto grid max-w-[1280px] gap-4 pb-12 sm:pb-20 md:grid-cols-3">
         {features.map(([Icon, title, text]) => (
           <article key={title} className="ui-card">
             <span className="inline-grid size-10 place-items-center rounded-md bg-primary-softer text-primary"><Icon size={20} aria-hidden="true" /></span>

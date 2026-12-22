@@ -1,7 +1,8 @@
 "use client";
 
 import { AlertTriangle, ArrowDown, ArrowRight, CheckCircle2, FileText, Info, Package, Printer, ScanLine, X, XCircle } from "lucide-react";
-import { cloneElement, createContext, useCallback, useContext, useId, useMemo, useState, type ReactElement, type ReactNode } from "react";
+import { cloneElement, createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { useDialogFocus } from "@/lib/dialog";
 
 export function StatusBadge({ value }: { value: string }) {
   const tone = value === "active" || value === "printed" || value === "completed" || value === "label_printed" || value === "eligible" || value === "placed" || value === "stored" || value === "available" || value === "assigned"
@@ -16,7 +17,8 @@ export function StatusBadge({ value }: { value: string }) {
     eligible: "Siap diproses", placed: "Sudah ditempatkan", stored: "Tersimpan", pending_tags: "Menunggu RFID",
     labels_printed: "Label siap · menunggu RFID", pending_tag: "Menunggu RFID", tag_assigned: "RFID terpasang",
     ready_to_print: "RFID lengkap · siap dicetak", generated: "Label dibuat", cancelled: "Dibatalkan", failed: "Gagal",
-    rejected: "Ditolak", error: "Error", available: "Tersedia", assigned: "Terpasang", inactive: "Nonaktif",
+    rejected: "Ditolak", error: "Error", available: "Tersedia", assigned: "Terpasang", inactive: "Tidak aktif",
+    outbound: "Keluar gudang", trash: "Dibuang",
   };
   return <span className={`ns-badge ${tone}`}>{labels[value] ?? value.replaceAll("_", " ")}</span>;
 }
@@ -57,7 +59,7 @@ export function ErrorList({ messages }: { messages: string[] }) {
 }
 
 export type ToastVariant = "success" | "error" | "info";
-type ToastItem = { id: number; variant: ToastVariant; message: string; title?: string };
+type ToastItem = { id: number; variant: ToastVariant; message: string; title?: string; duration: number };
 type ToastApi = {
   success: (message: string, title?: string) => void;
   error: (message: string, title?: string) => void;
@@ -80,6 +82,51 @@ const toastIcon: Record<ToastVariant, typeof Info> = {
   info: Info,
 };
 
+function ToastCard({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: number) => void }) {
+  const [paused, setPaused] = useState(false);
+  const remainingRef = useRef(toast.duration);
+
+  useEffect(() => {
+    if (paused) return;
+    const startedAt = Date.now();
+    const timer = window.setTimeout(() => onDismiss(toast.id), remainingRef.current);
+    return () => {
+      window.clearTimeout(timer);
+      remainingRef.current = Math.max(0, remainingRef.current - (Date.now() - startedAt));
+    };
+  }, [paused, onDismiss, toast.id]);
+
+  const tone = toastTone[toast.variant];
+  const Icon = toastIcon[toast.variant];
+
+  return (
+    <div
+      role={toast.variant === "error" ? "alert" : "status"}
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setPaused(false);
+      }}
+      className={`pointer-events-auto flex w-full max-w-sm gap-3 rounded-lg border border-l-4 p-3.5 shadow-lg shadow-slate-900/10 ${tone.accent} ${tone.wrap}`}
+    >
+      <Icon size={20} className={`mt-0.5 shrink-0 ${tone.icon}`} aria-hidden="true" />
+      <div className="min-w-0 flex-1">
+        {toast.title && <p className={`text-sm font-semibold ${tone.title}`}>{toast.title}</p>}
+        <p className="mt-0.5 break-words text-sm leading-5">{toast.message}</p>
+      </div>
+      <button
+        type="button"
+        onClick={() => onDismiss(toast.id)}
+        aria-label="Tutup notifikasi"
+        className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center self-start rounded-md text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+      >
+        <X size={16} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
@@ -89,10 +136,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const push = useCallback((variant: ToastVariant, message: string, title?: string) => {
     const id = ++toastSequence;
-    setToasts((current) => [...current, { id, variant, message, title }]);
-    window.setTimeout(() => {
-      setToasts((current) => current.filter((toast) => toast.id !== id));
-    }, 4200);
+    const duration = variant === "error" ? 9000 : 6000;
+    setToasts((current) => [...current, { id, variant, message, title, duration }]);
   }, []);
 
   const api = useMemo<ToastApi>(() => ({
@@ -105,23 +150,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={api}>
       {children}
-      <div aria-live="polite" aria-label="Notifikasi" className="pointer-events-none fixed inset-x-4 top-4 z-[60] flex flex-col items-end gap-2 sm:inset-x-auto sm:right-5">
-        {toasts.map((toast) => {
-          const tone = toastTone[toast.variant];
-          const Icon = toastIcon[toast.variant];
-          return (
-            <div key={toast.id} role={toast.variant === "error" ? "alert" : "status"} className={`pointer-events-auto flex w-full max-w-sm gap-3 rounded-lg border border-l-4 p-3.5 shadow-lg shadow-slate-900/10 ${tone.accent} ${tone.wrap}`}>
-              <Icon size={20} className={`mt-0.5 shrink-0 ${tone.icon}`} aria-hidden="true" />
-              <div className="min-w-0 flex-1">
-                {toast.title && <p className={`text-sm font-semibold ${tone.title}`}>{toast.title}</p>}
-                <p className="mt-0.5 break-words text-sm leading-5">{toast.message}</p>
-              </div>
-              <button type="button" onClick={() => dismiss(toast.id)} aria-label="Tutup notifikasi" className="shrink-0 self-start rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700">
-                <X size={15} />
-              </button>
-            </div>
-          );
-        })}
+      <div aria-live="polite" aria-label="Notifikasi" className="pointer-events-none fixed inset-x-3 top-3 z-[60] flex flex-col items-end gap-2 sm:inset-x-auto sm:right-5 sm:top-4">
+        {toasts.map((toast) => (
+          <ToastCard key={toast.id} toast={toast} onDismiss={dismiss} />
+        ))}
       </div>
     </ToastContext.Provider>
   );
@@ -133,12 +165,92 @@ export function useToast() {
   return context;
 }
 
-export function ConfirmDialog({ title, description, confirmLabel, onConfirm, onClose, pending = false, children }: { title: string; description: string; confirmLabel: string; onConfirm: () => void; onClose: () => void; pending?: boolean; children?: ReactNode }) {
-  return <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/40 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="confirm-dialog-title"><section className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 text-slate-800 shadow-xl"><div className="flex items-start justify-between gap-4"><div><h2 id="confirm-dialog-title" className="text-lg font-semibold text-slate-900">{title}</h2><p className="mt-2 text-sm leading-6 text-slate-500">{description}</p></div><button type="button" aria-label="Tutup" onClick={onClose} className="rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"><X size={18}/></button></div>{children}<div className="mt-6 flex justify-end gap-3"><button type="button" onClick={onClose} disabled={pending} className="inline-flex min-h-10 items-center rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-400 hover:bg-slate-50 disabled:opacity-50">Batal</button><button type="button" onClick={onConfirm} disabled={pending} className="inline-flex min-h-10 items-center rounded-md bg-red-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-red-700 disabled:opacity-50">{pending ? "Memproses…" : confirmLabel}</button></div></section></div>;
+export function ConfirmDialog({
+  title,
+  description,
+  confirmLabel,
+  onConfirm,
+  onClose,
+  pending = false,
+  tone = "danger",
+  children,
+}: {
+  title: string;
+  description: string;
+  confirmLabel: string;
+  onConfirm: () => void;
+  onClose: () => void;
+  pending?: boolean;
+  tone?: "danger" | "primary";
+  children?: ReactNode;
+}) {
+  const dialogRef = useRef<HTMLElement>(null);
+  const titleId = useId();
+  const descriptionId = useId();
+  useDialogFocus(dialogRef, onClose, pending);
+
+  const confirmTone = tone === "primary"
+    ? "bg-primary text-white hover:bg-primary-hover"
+    : "bg-red-600 text-white hover:bg-red-700";
+
+  return (
+    <div
+      className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-slate-900/40 p-4 backdrop-blur-sm"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && !pending) onClose();
+      }}
+    >
+      <section
+        ref={dialogRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={descriptionId}
+        className="my-auto max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-xl border border-slate-200 bg-white p-5 text-slate-800 shadow-xl outline-none sm:p-6"
+      >
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <h2 id={titleId} className="text-lg font-semibold text-slate-900">{title}</h2>
+            <p id={descriptionId} className="mt-2 text-sm leading-6 text-slate-500">{description}</p>
+          </div>
+          <button
+            type="button"
+            aria-label="Tutup"
+            onClick={onClose}
+            disabled={pending}
+            className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 disabled:opacity-50"
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
+        </div>
+        {children}
+        <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
+          <button
+            type="button"
+            data-autofocus
+            onClick={onClose}
+            disabled={pending}
+            className="inline-flex min-h-11 w-full items-center justify-center rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-400 hover:bg-slate-50 disabled:opacity-50 sm:w-auto"
+          >
+            Batal
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            disabled={pending}
+            className={`inline-flex min-h-11 w-full items-center justify-center rounded-md px-4 py-2 text-sm font-semibold shadow-sm transition disabled:opacity-50 sm:w-auto ${confirmTone}`}
+          >
+            {pending ? "Memproses…" : confirmLabel}
+          </button>
+        </div>
+      </section>
+    </div>
+  );
 }
 
 export function PageState({ children }: { children: ReactNode }) {
-  return <div className="rounded-lg border border-line bg-surface p-6 text-sm text-secondary">{children}</div>;
+  return <div role="status" className="rounded-lg border border-line bg-surface p-6 text-sm text-secondary">{children}</div>;
 }
 
 const workflowSteps = [
@@ -185,8 +297,26 @@ export function WorkflowSteps({ current = 1 }: { current?: number }) {
 export function InfoHint({ text, align = "left" }: { text: string; align?: "left" | "right" }) {
   const [open, setOpen] = useState(false);
   const id = useId();
+  const rootRef = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open]);
+
   return (
-    <span className="relative inline-flex shrink-0 align-middle">
+    <span ref={rootRef} className="relative inline-flex shrink-0 align-middle">
       <button
         type="button"
         aria-label={`Penjelasan: ${text}`}
@@ -194,15 +324,15 @@ export function InfoHint({ text, align = "left" }: { text: string; align?: "left
         aria-controls={id}
         title={text}
         onClick={() => setOpen((value) => !value)}
-        className="inline-flex size-5 items-center justify-center rounded-full border border-slate-300 text-slate-500 transition hover:border-teal-300 hover:text-teal-200 focus:border-teal-300 focus:text-teal-200 focus:outline-none"
+        className="inline-flex size-7 items-center justify-center rounded-full border border-slate-300 text-slate-500 transition hover:border-teal-300 hover:text-teal-200 focus:border-teal-300 focus:text-teal-200 focus:outline-none"
       >
-        <Info size={12} aria-hidden="true" />
+        <Info size={13} aria-hidden="true" />
       </button>
       {open && (
         <span
           id={id}
           role="note"
-          className={`absolute ${align === "right" ? "right-0" : "left-0"} top-7 z-40 block w-64 max-w-[calc(100vw-2.5rem)] rounded-lg border border-teal-300/30 bg-slate-950 p-2.5 text-left text-xs font-normal leading-5 text-slate-200 shadow-xl`}
+          className={`absolute ${align === "right" ? "right-0" : "left-0"} top-8 z-40 block w-64 max-w-[calc(100vw-2.5rem)] rounded-lg border border-teal-300/30 bg-slate-950 p-2.5 text-left text-xs font-normal leading-5 text-slate-200 shadow-xl`}
         >
           {text}
         </span>
@@ -222,20 +352,26 @@ export function Field({ label, hint, required = false, invalid = false, classNam
   required?: boolean;
   invalid?: boolean;
   className?: string;
-  children: ReactElement<{ id?: string }>;
+  children: ReactElement<{ id?: string; "aria-describedby"?: string; "aria-invalid"?: boolean | "true" | "false" }>;
 }) {
   const id = useId();
-  const control = children.props.id ? children : cloneElement(children, { id });
+  const hintId = `${id}-hint`;
+  const control = cloneElement(children, {
+    id: children.props.id ?? id,
+    "aria-describedby": [children.props["aria-describedby"], hintId].filter(Boolean).join(" ") || undefined,
+    ...(invalid ? { "aria-invalid": children.props["aria-invalid"] ?? true } : {}),
+  });
+
   return (
     <div className={className || "block text-sm font-semibold"}>
       <div className="flex items-center gap-1.5">
-        <label htmlFor={id} className="text-sm font-semibold">
+        <label htmlFor={children.props.id ?? id} className="text-sm font-semibold">
           {label}
           {required && <span className="ml-0.5 text-red-600" aria-hidden="true">*</span>}
         </label>
         <InfoHint text={hint} />
       </div>
-      <p className={`mt-1 text-xs font-normal leading-5 ${invalid ? "text-red-600" : "text-slate-500"}`}>{hint}</p>
+      <p id={hintId} className={`mt-1 text-xs font-normal leading-5 ${invalid ? "text-red-600" : "text-slate-500"}`}>{hint}</p>
       {control}
     </div>
   );

@@ -1,11 +1,4 @@
-import posthog from "posthog-js";
+import { initAnalytics } from "./lib/analytics";
 
-const projectToken = process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN;
-const apiHost = process.env.NEXT_PUBLIC_POSTHOG_HOST;
-
-if (projectToken) {
-  posthog.init(projectToken, {
-    api_host: apiHost,
-    defaults: "2026-08-30",
-  });
-}
+// Inisialisasi analytics sebelum hidrasi React agar event awal tetap terekam.
+initAnalytics();
